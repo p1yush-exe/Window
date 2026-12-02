@@ -1,0 +1,59 @@
+% Use-case diagram. Guest and Shopper on the left (Shopper specialises Guest),
+% Seller on the right, Razorpay as a secondary actor below the boundary.
+% Shared use cases sit in the middle column; the rows at y = -3.6 are left
+% empty in the side columns so the association lines to "Chat" stay clear.
+\begin{tikzpicture}[wfig]
+  % system boundary
+  \draw[draw=wink, fill=wsurface!60, rounded corners=3pt] (1.75,0.75) rectangle (13.45,-9.05);
+  \node[font=\sffamily\small\bfseries, anchor=north] at (7.6,0.72) {Window};
+
+  % shopper column
+  \node[uc] (u1) at (3.75, 0.0)  {Pick an area and\\ up to three interests};
+  \node[uc] (u2) at (3.75,-1.2)  {Swipe through\\ the local feed};
+  \node[uc] (u3) at (3.75,-2.4)  {Like a product\\ (right swipe)};
+  \node[uc] (u4) at (3.75,-4.8)  {Super swipe to\\ claim a product};
+  \node[uc] (u5) at (3.75,-6.0)  {Receive stock\\ alerts};
+  \node[uc] (u6) at (3.75,-7.2)  {Review a product\\ after chatting};
+  \node[uc] (u7) at (3.75,-8.4)  {Buy swipes or\\ super swipes};
+
+  % shared column
+  \node[uc, minimum width=27mm] (s1) at (7.6,-2.4) {Log in with\\ email or Google};
+  \node[uc, minimum width=27mm, fill=wleaf] (s2) at (7.6,-3.6) {Chat about\\ a product};
+  \node[uc, minimum width=27mm] (s3) at (7.6,-8.4) {Pay through\\ Razorpay (UPI)};
+
+  % seller column
+  \node[uc] (v1) at (11.45, 0.0)  {Open a shop in\\ four steps};
+  \node[uc] (v2) at (11.45,-1.2)  {List a product\\ with the camera};
+  \node[uc] (v3) at (11.45,-2.4)  {Accept or pass\\ a pending like};
+  \node[uc] (v4) at (11.45,-4.8)  {Release a\\ claimed product};
+  \node[uc] (v5) at (11.45,-6.0)  {Update stock\\ availability};
+  \node[uc] (v6) at (11.45,-7.2)  {Set auto message\\ and auto-matcher};
+  \node[uc] (v7) at (11.45,-8.4)  {Buy upload tokens\\ and decorations};
+
+  % actors
+  \umlactor{0.55}{-0.75}{Guest}
+  \umlactor{0.55}{-4.65}{Shopper}
+  \umlactor{14.45}{-4.65}{Seller}
+  \umlactor{7.6}{-10.0}{Razorpay}
+
+  % generalisation: Shopper is a Guest who has logged in
+  \draw[-{Triangle[open, length=2.4mm, width=2.4mm]}, draw=wink] (0.55,-3.9) -- (0.55,-1.75);
+
+  % guest associations
+  \draw (0.85,-0.55) -- (u1.west);
+  \draw (0.85,-0.75) -- (u2.west);
+  % shopper associations
+  \foreach \u in {u3,u4,u5,u6,u7} \draw (0.85,-4.45) -- (\u.west);
+  \draw (0.85,-4.45) -- (s2.west);
+  % seller associations
+  \foreach \v in {v1,v2,v3,v4,v5,v6,v7} \draw (14.15,-4.45) -- (\v.east);
+  \draw (14.15,-4.45) -- (s2.east);
+  % secondary actor
+  \draw (7.6,-9.45) -- (s3.south);
+
+  % include / extend
+  \draw[dflow] (u3.east) -- node[lbl, above=1pt, fill=none] {\stereo{include}} (s1.west);
+  \draw[dflow] (u7.east) -- node[lbl, above=1pt, fill=none] {\stereo{include}} (s3.west);
+  \draw[dflow] (v7.west) -- node[lbl, above=1pt, fill=none] {\stereo{include}} (s3.east);
+  \draw[dflow] (u4.north) -- node[lbl, right=1pt, pos=0.78, fill=none] {\stereo{extend}} (u3.south);
+\end{tikzpicture}

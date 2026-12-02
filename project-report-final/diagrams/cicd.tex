@@ -1,0 +1,75 @@
+% Delivery pipeline: triggers (left), workflow steps (middle), outputs (right).
+% Durations are medians of the 25 most recent runs listed on GitHub Actions.
+\begin{tikzpicture}[wfig,
+    stp/.style={draw=wink, rounded corners=2pt, fill=white, align=center, inner sep=2pt,
+      minimum height=7.5mm, text width=15.5mm, font=\sffamily\tiny},
+    trig/.style={draw=wsandline!80!black, rounded corners=2pt, fill=wsand, align=center,
+      inner sep=2pt, minimum height=7.5mm, text width=22mm, font=\sffamily\tiny},
+    outp/.style={draw=wgreendeep, rounded corners=2pt, fill=wleaf, align=center,
+      inner sep=2pt, minimum height=7.5mm, text width=27mm, font=\sffamily\tiny},
+    wf/.style={draw=wgray, dashed, rounded corners=3pt, inner sep=4pt},
+    wft/.style={font=\sffamily\tiny\bfseries, text=wink, anchor=north west, inner sep=2pt},
+  ]
+  \def\sa{3.85} \def\sb{5.75} \def\sc{7.65} \def\sd{9.55}
+  \def\xt{1.2} \def\xo{12.95}
+
+  % ci.yml: two jobs
+  \node[stp] (l1) at (\sa,0) {\texttt{pnpm lint}\\ (oxlint)};
+  \node[stp] (l2) at (\sb,0) {\texttt{pnpm typecheck}\\ (\texttt{tsc -b})};
+  \node[stp] (l3) at (\sc,0) {\texttt{pnpm test}\\ 19 unit tests};
+  \node[stp] (l4) at (\sd,0) {\texttt{pnpm build}\\ (Vite)};
+  \node[stp] (e1) at (\sa,-1.15) {Java 21 + cached emulators};
+  \node[stp] (e2) at (\sb,-1.15) {\texttt{test:rules}\\ 19 rule tests};
+  \node[stp] (e3) at (\sc,-1.15) {\texttt{test:e2e}\\ 8 end-to-end steps};
+  \begin{scope}[on background layer]
+    \node[wf, fit={(l1)(l4)(e1)($(l1.north)+(0,0.36)$)}] (ci) {};
+  \end{scope}
+  \node[wft] at (ci.north west) {\texttt{ci.yml}: jobs web and emulator \quad median 50~s};
+
+  % android.yml
+  \node[stp] (a1) at (\sa,-2.95) {\texttt{pnpm build} with production keys};
+  \node[stp] (a2) at (\sb,-2.95) {\texttt{cap sync android}};
+  \node[stp] (a3) at (\sc,-2.95) {decode the release keystore};
+  \node[stp] (a4) at (\sd,-2.95) {\texttt{gradlew}\\ \texttt{assemble-}\\ \texttt{Release}};
+  \begin{scope}[on background layer]
+    \node[wf, fit={(a1)(a4)($(a1.north)+(0,0.36)$)}] (an) {};
+  \end{scope}
+  \node[wft] at (an.north west) {\texttt{android.yml} \quad median 2~min 21~s};
+
+  % firebase.yml, mkdocs.yml, Vercel: one step each, the workflow named in the box
+  \node[stp, text width=34mm, draw=wgray, dashed] (f1) at ($(\sa,-4.35)!0.5!(\sb,-4.35)$) {\textbf{\texttt{firebase.yml}}\\ \texttt{firebase deploy -{}-only firestore}};
+  \node[stp, text width=34mm, draw=wgray, dashed] (m1) at ($(\sa,-5.45)!0.5!(\sb,-5.45)$) {\textbf{\texttt{mkdocs.yml}}\\ \texttt{mkdocs gh-deploy}};
+  \node[stp, text width=34mm, draw=wgray, dashed] (v1) at ($(\sa,-6.55)!0.5!(\sb,-6.55)$) {\textbf{Vercel Git integration}\\ build of \texttt{code/}};
+
+  % triggers
+  \node[trig] (t1) at (\xt,-0.58) {push to \texttt{main} or a pull request, touching \texttt{code/}};
+  \node[trig] (t2) at (\xt,-2.95) {push to \texttt{main} touching \texttt{code/}; tag \texttt{v*}};
+  \node[trig] (t3) at (\xt,-4.35) {push to \texttt{main} touching rules or indexes};
+  \node[trig] (t4) at (\xt,-5.45) {push to \texttt{main}};
+  \node[trig] (t5) at (\xt,-6.55) {push to \texttt{main}; any pull request};
+
+  % outputs
+  \node[outp] (o1) at (\xo,0) {\texttt{web-dist} build artifact};
+  \node[outp] (o2) at (\xo,-1.15) {pass or fail status on the commit or pull request};
+  \node[outp] (o3) at (\xo,-2.95) {signed APK artifact; attached to the GitHub Release on \texttt{v*} tags};
+  \node[outp] (o4) at (\xo,-4.35) {rules and indexes live on the production project};
+  \node[outp] (o5) at (\xo,-5.45) {documentation site on GitHub Pages};
+  \node[outp] (o6) at (\xo,-6.55) {production site on \texttt{main}; a preview per pull request};
+
+  % arrows
+  \draw[flow] (t1.east) -- ++(0.25,0) |- (l1.west);
+  \draw[flow] (t1.east) -- ++(0.25,0) |- (e1.west);
+  \draw[flow] (l1) -- (l2); \draw[flow] (l2) -- (l3); \draw[flow] (l3) -- (l4);
+  \draw[flow] (e1) -- (e2); \draw[flow] (e2) -- (e3);
+  \draw[flow] (l4) -- (o1);
+  \draw[flow] (e3) -- (o2);
+  \draw[flow] (t2) -- (a1);
+  \draw[flow] (a1) -- (a2); \draw[flow] (a2) -- (a3); \draw[flow] (a3) -- (a4);
+  \draw[flow] (a4) -- (o3);
+  \draw[flow] (t3) -- (f1);
+  \draw[flow] (f1) -- (o4);
+  \draw[flow] (t4) -- (m1);
+  \draw[flow] (m1) -- (o5);
+  \draw[flow] (t5) -- (v1);
+  \draw[flow] (v1) -- (o6);
+\end{tikzpicture}

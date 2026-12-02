@@ -1,0 +1,1558 @@
+\documentclass{tietreport}
+
+% Import images
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+% Diagrams (TikZ), code listings and table columns
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,shapes.multipart,fit,calc,backgrounds}
+\usepackage{listings}
+\usepackage{array}
+
+% Bibliography configuration
+\usepackage[
+  date=year,
+  style=alphabetic,
+  backend=biber,
+  sorting=nty,
+  maxnames=5,
+  minnames=3,
+  maxalphanames=4,
+  minalphanames=3,
+  backref=true,
+  doi=false,
+  isbn=false,
+  url=false,
+  eprint=false
+]{biblatex}
+\addbibresource{references.bib}
+
+% Colours and diagram styles shared by every figure (diagrams/*.tex)
+\input{diagrams/styles}
+
+% Let paragraphs with long monospaced words stretch instead of overflowing
+\setlength{\emergencystretch}{3em}
+
+% Float placement: let large figures and tables sit at the top of text
+% pages instead of filling half-empty float pages
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+
+% Table columns that wrap text
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+% One phone screenshot with a thin frame and a sub-label underneath
+\newcommand{\shot}[3][0.235]{%
+  \begin{minipage}[t]{#1\textwidth}\centering
+    {\setlength{\fboxsep}{0pt}\setlength{\fboxrule}{0.4pt}%
+     \fcolorbox{wgray}{white}{\includegraphics[width=\dimexpr\linewidth-0.8pt\relax]{screenshots/#2}}}\\[3pt]
+    {\footnotesize #3}%
+  \end{minipage}}
+
+% Code listings
+\lstdefinelanguage{TypeScript}{
+  morekeywords={async,await,const,let,if,else,return,function,export,import,from,type,
+    interface,new,throw,true,false,null,for,of,in},
+  sensitive=true,
+  morecomment=[l]{//}, morecomment=[s]{/*}{*/},
+  morestring=[b]', morestring=[b]", morestring=[b]`,
+}
+\lstdefinelanguage{Rules}{
+  morekeywords={match,allow,if,function,return,read,create,update,delete,write,
+    true,false,in,is,null},
+  sensitive=true, morecomment=[l]{//}, morestring=[b]',
+}
+\lstset{
+  basicstyle=\ttfamily\scriptsize, columns=fullflexible, keepspaces=true,
+  frame=single, rulecolor=\color{wgray}, backgroundcolor=\color{wsurface},
+  numbers=left, numberstyle=\tiny\color{vizmuted}, numbersep=6pt,
+  xleftmargin=2em, framexleftmargin=1.6em, framesep=3pt,
+  breaklines=true, breakatwhitespace=true, showstringspaces=false,
+  keywordstyle=\color{wgreendeep}, commentstyle=\color{vizmuted}\itshape,
+  stringstyle=\color{vizblue}, captionpos=b, aboveskip=8pt, belowskip=6pt,
+}
+
+%% ==================================================
+%% PROJECT FIELDS
+%% ==================================================
+
+% Course/Lab header
+\TitlePageHeader{%
+  UCS503P - Software Engineering (Project)%
+}
+
+% Main project title
+\ProjectTitle{%
+  Window%
+}
+
+% Subtitle or project description
+\ProjectSubTitle{%
+  A Swipe-Based Local Marketplace for Android and the Web%
+}
+
+% Student information
+\author{%
+  \texttt{1024030167} Piyush Malik \\
+  \texttt{1024030160} Paarth Singh \\
+  \texttt{1024030550} Bhuvik Garg%
+}
+
+% Group number, degree, year, program
+\TitlePageSubText{%
+  Group: \texttt{3C16} BE Third Year, CSE%
+}
+
+% Faculty advisor/guide name
+\AdvisorName{%
+  Miss Paramveer Kaur%
+}
+
+% Evaluation period and department info
+\TitlePageFooterText{{%
+    \large End-Semester Evaluation \\[0.2cm]
+    \bfseries Computer Science and Engineering
+    Department%
+  } \\[0.15cm]
+  Thapar Institute of Engineering and Technology,
+  Patiala%
+}
+
+%% ==================================================
+
+\begin{document}
+
+% Generate title page
+\maketitle
+
+% Table of contents (auto-generated from chapters)
+\tableofcontents
+
+% ===== CHAPTER 1: INTRODUCTION =====
+
+\chapter{Introduction}
+
+\section{Background and Context}
+
+Small sellers in Patiala, whether they stitch kurtas, sell juttis, paint
+or furnish hostel rooms, rarely reach buyers beyond their own street.
+The marketplaces that do reach buyers are built for warehouses: grids of
+thousands of listings, fixed prices, carts, and a checkout that stands
+between the buyer and the person who made the thing. A buyer cannot ask
+whether a kurta comes in a larger size, a seller cannot say ``come by the
+shop this evening'', and neither side knows whether the item on the
+screen still exists.
+
+Window is a mobile-first marketplace that keeps the buyer and the shop
+within arm's reach. It shows one product at a time as a card. A swipe
+left passes; a swipe right tells the seller that the buyer is
+interested, and the seller accepts the like to open a chat. A super
+swipe skips the wait: it reserves the product and opens the chat at
+once. Prices are a range, and the conversation closes the sale. The feed
+is local: it shows sellers within 10~km of the buyer's chosen area and
+widens to 25 and then 50~km only when the area holds fewer than twenty
+products.
+
+We built Window as one React code base that ships as a website at
+\href{https://shopwindow.vercel.app}{\texttt{shopwindow.vercel.app}} and as a signed Android application on
+GitHub Releases~\cite{windowrepo}. This report describes the final state
+of the project, version 0.5.5, which adds real UPI payments through
+Razorpay to the mid-semester prototype, and evaluates it with automated
+tests, measured latency, a web performance audit and user acceptance
+testing.
+
+\subsection{Problem Statement}
+
+Buyers and local sellers lack a low-friction, trustworthy channel to
+discover each other and talk. Concretely:
+
+\begin{itemize}
+  \item \textbf{Decision fatigue.} Catalogue grids present hundreds of
+    choices at once; buyers scroll past most of them and remember none.
+  \item \textbf{No direct line to the seller.} Questions about sizes,
+    materials, delivery or price have nowhere to go.
+  \item \textbf{Stale availability.} A listing says ``in stock'' long
+    after the last piece is gone, and the buyer finds out only after
+    asking.
+  \item \textbf{No locality.} Platforms show the same products to
+    everyone, so a seller two streets away is buried under national
+    inventory.
+\end{itemize}
+
+Our hypothesis is that a fast discovery loop (one card at a time), a
+chat opened by mutual interest, and stock changes pushed to every
+interested buyer together turn browsing into conversations and
+conversations into local sales. The scope of the final system follows
+from this hypothesis:
+
+\begin{itemize}
+  \item \textbf{In scope:} a shopper experience on the web and on
+    Android; seller tools (shop set-up, camera listings, likes inbox,
+    stock updates), which the website routes to the Android app but can
+    also run in the browser; likes, super swipes, matches, chat, stock
+    alerts and reviews; a small economy of swipes, super swipes, upload
+    tokens, a one-day auto-matcher and shop decorations, paid through
+    Razorpay; an automated delivery pipeline.
+  \item \textbf{Out of scope:} paying for the products themselves (the
+    sale closes in the chat and the buyer pays the seller directly),
+    delivery logistics, an iOS build, push notifications while the app
+    is closed, and a real one-time-code provider.
+\end{itemize}
+
+\section{Project Objectives}
+
+The mid-semester report set four SMART objectives. After the
+mid-semester evaluation we added a fifth, real payments, which the
+proposal had explicitly left out (``focus on the core mechanics \ldots
+rather than complex payment gateways'').
+
+\begin{enumerate}
+  \item \textbf{Objective 1 (discovery loop):} a swipe feed where a right
+    swipe reaches the seller and a seller's acceptance opens a chat, with
+    a median swipe-to-match latency of at most 2~s measured on the
+    client.
+  \item \textbf{Objective 2 (local, real-time marketplace):} show only
+    sellers within an adaptive radius (10, 25, then 50~km) of the buyer's
+    area, deliver chat messages in under 1~s, and propagate a seller's
+    stock change to every interested buyer within seconds.
+  \item \textbf{Objective 3 (seller onboarding and tooling):} let a
+    seller open a shop from a phone in under five minutes and list a
+    product with the camera, a crop step and a price range, with upload
+    quotas and simulated purchases.
+  \item \textbf{Objective 4 (engineering process):} lint, type checks,
+    unit tests, security-rule tests and an end-to-end test on every
+    push; automatic deployment of the website; a signed Android APK for
+    every tagged version.
+  \item \textbf{Objective 5 (added after mid-semester):} accept real UPI
+    payments for swipes, super swipes, upload tokens, the auto-matcher
+    and decorations, inside the Android WebView as well as the browser.
+\end{enumerate}
+
+Table~\ref{tab:objectives} records the final status of each objective.
+Section~\ref{sec:analysis} gives the measured evidence and a pass/fail
+verdict for every measurable criterion.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|L{3.2cm}|L{2.3cm}|L{8.1cm}|}
+  \hline
+  \textbf{Objective} & \textbf{Status} & \textbf{Evidence (Chapter~3)} \\
+  \hline
+  1. Discovery loop & Met &
+    Median swipe-to-match 164.5~ms ($n=12$) against a 2~s target;
+    about 0.4~s in production at mid-semester. \\
+  \hline
+  2. Local, real-time marketplace & Met &
+    Adaptive radius implemented; radius filter unit-tested and checked
+    end to end; message delivery median 62~ms; stock alert median
+    47.5~ms. \\
+  \hline
+  3. Seller onboarding and tooling & Partially met; modified &
+    Shop set-up in about 3~min and camera listings work, but the
+    wizard fails when the shop is pinned from a city-level search
+    (defect D2). Purchases changed from simulated to real payments. \\
+  \hline
+  4. Engineering process & Met &
+    25 of 25 recent CI runs and 25 of 25 APK builds green; 21 of 21
+    tags carry a signed APK; Vercel serves the latest build. \\
+  \hline
+  5. Real UPI payments (added) & Partially met &
+    Live Razorpay checkout with server-side orders and a WebView bridge
+    (v0.5.1--v0.5.5); the client credits balances after checkout
+    without server-side verification, and the final UAT did not open
+    the live checkout. \\
+  \hline
+\end{tabular}
+\caption{Final status of the project objectives}
+\label{tab:objectives}
+\end{table}
+
+% ===== CHAPTER 2: METHODOLOGY & DESIGN =====
+
+\chapter{Methodology and Design}
+
+We followed the incremental model the proposal promised: ship a usable
+increment first, then iterate in small releases, each one built,
+tested and published by the pipeline~\cite{sommerville}. Twenty-one
+tagged releases lead from the first working version (v0.1.0) to the
+final one (v0.5.5); Section~\ref{sec:summary} groups them into milestones.
+
+\section{System Architecture}
+
+\subsection{High-Level Design}
+
+Window is a single-page application with no server of its own
+(Figure~\ref{fig:architecture}). Vercel serves the production build as
+the website, and Capacitor~\cite{capacitor} wraps the identical build
+into an Android application whose native plugins provide the camera,
+geolocation, haptics and Google Sign-In. Both shells talk directly to
+Firebase Authentication and Cloud Firestore~\cite{firestore}. Security
+rules~\cite{firestorerules} are the contract between the clients and the
+data: they decide, document by document, who may read and write what.
+Photos go from the device to Cloudinary~\cite{cloudinary} through an
+unsigned upload preset, and only their URLs reach the database. Maps
+come from OpenStreetMap tiles through Leaflet~\cite{leaflet,osm}, and
+Nominatim answers place searches.
+
+The only server-side code Window uses is a small order endpoint, hosted
+outside this repository, that creates the Razorpay order before the
+checkout opens (v0.5.3)~\cite{razorpay}. Everything else that a
+conventional back end would do (notifying buyers when stock changes,
+spending balances, opening chats) runs in the client as atomic batches
+of writes, and the rules check every document in each batch.
+
+\begin{figure}[htbp]
+  \centering
+  \input{diagrams/architecture}
+  \caption{System architecture. One React build runs in a browser and in
+    the Android WebView; it talks to Firebase directly and to
+    third-party services for maps, images and payments.}
+  \label{fig:architecture}
+\end{figure}
+
+The application has two faces that share one account. The shopper face
+keeps the middle of the screen for cards and puts its controls in the
+four corners: swipe and super-swipe balances top-left, the switch to the
+seller face top-right, liked products and chats bottom-left, and the
+profile bottom-right. The seller face keeps the same switch, adds a plus
+button that opens the camera, and puts shop management bottom-left.
+Figure~\ref{fig:usecase} shows who does what.
+
+\begin{figure}[htbp]
+  \centering
+  \input{diagrams/usecase}
+  \caption{Use-case diagram. A shopper is a guest who has logged in;
+    Razorpay is a secondary actor in both payment use cases.}
+  \label{fig:usecase}
+\end{figure}
+
+\subsection{Technical Stack}
+
+Table~\ref{tab:stack} lists the stack with the versions installed in
+the final build.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|L{2.6cm}|L{5.4cm}|L{5.6cm}|}
+  \hline
+  \textbf{Layer} & \textbf{Technology (version)} & \textbf{Role in Window} \\
+  \hline
+  User interface & React 19.3~\cite{react}, TypeScript 6.0~\cite{typescript} &
+    Components and hooks with strict typing \\
+  \hline
+  Build & Vite 8.3~\cite{vite} & Development server and production bundle \\
+  \hline
+  Styling and motion & Tailwind CSS 4.3~\cite{tailwind}, \texttt{motion} 14 &
+    Design tokens; drag, flip and overlay animations \\
+  \hline
+  Routing and state & React Router 8.4, TanStack Query 5.104, zod 4.6 &
+    Navigation, server-state caching, input validation \\
+  \hline
+  Mobile shell & Capacitor 8.5 (camera, geolocation, haptics, status bar),
+    Capacitor Firebase Authentication 8.5 &
+    Android app from the same build; native Google Sign-In;
+    minimum SDK 24, target SDK 36 \\
+  \hline
+  Data and identity & Firebase JS SDK 12.19: Authentication, Cloud Firestore &
+    Accounts, documents, real-time listeners, security rules \\
+  \hline
+  Location & \texttt{geofire-common} 6.0~\cite{geofire}, Leaflet 1.9.4,
+    OpenStreetMap, Nominatim & Geohash range queries, maps, geocoding \\
+  \hline
+  Images & Cloudinary unsigned uploads, \texttt{react-easy-crop} 6 &
+    Photo storage and CDN; 3:4 crop on the device \\
+  \hline
+  Payments & Razorpay Standard Checkout with UPI intent &
+    Swipes, super swipes, tokens, auto-matcher, decorations \\
+  \hline
+  Quality & oxlint 1.87, Vitest 5.0~\cite{vitest}, Testing Library, jsdom 30,
+    \texttt{@firebase/}\allowbreak\texttt{rules-unit-testing} 6.0, Firebase CLI 15.32~\cite{firebaseemulator} &
+    Lint, unit tests, rule tests and end-to-end tests on the emulators \\
+  \hline
+  Delivery & GitHub Actions~\cite{githubactions} (pnpm 11, Node 22, Java 21),
+    Gradle, Vercel, MkDocs & CI, signed APK, web hosting, documentation \\
+  \hline
+\end{tabular}
+\caption{Technical stack of the final build (v0.5.5)}
+\label{tab:stack}
+\end{table}
+
+\subsection{Data Model}
+
+Figure~\ref{fig:classes} shows the domain model in UML
+notation~\cite{fowler} as the code declares it
+(\texttt{code/src/lib/types.ts}), together with the data-layer
+operations in \texttt{code/src/lib/db.ts}; Figure~\ref{fig:erd} shows
+how the same entities are stored as Firestore collections. Three design
+decisions shape both:
+
+\begin{itemize}
+  \item \textbf{Relations live in document IDs.} A like, the match it
+    opens and the review it allows all use the id
+    \texttt{buyerUid\_productId}. The rules can therefore check a match
+    or a review with one lookup, and a buyer cannot like, match or
+    review the same product twice.
+  \item \textbf{Denormalised reads.} A match copies the product's title,
+    image and availability and both parties' names, so the chat list
+    renders from one query. Products copy their shop's location and
+    geohash so the feed needs no join; \texttt{syncShopToProducts()}
+    refreshes the copies when a shop moves.
+  \item \textbf{Sub-collections for private streams.} Swipes and
+    notifications live under the user who owns them, and messages live
+    under their match, so each listener reads only what its user may
+    see.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \input{diagrams/classes}
+  \caption{Domain class diagram: attributes from \texttt{types.ts} and
+    operations from \texttt{db.ts}. Filled diamonds mark
+    sub-collections.}
+  \label{fig:classes}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \input{diagrams/erd}
+  \caption{Entity--relationship diagram of the Firestore collections in
+    crow's-foot notation.}
+  \label{fig:erd}
+\end{figure}
+
+\subsection{Security Model}
+
+Because the clients write directly to the database, the rules file
+carries the business rules that a server would normally enforce
+(\texttt{code/firestore.rules}, 242 lines). It keeps balances non-negative,
+makes roles immutable, lets only owners create shops and products, lets
+only participants read a match and its messages, stops a sender from
+being spoofed, requires a match before a review, and lets a vendor
+notify only buyers they have a like or a match with.
+Listing~\ref{lst:rules} shows the most delicate part: a like and the
+match it opens are written in one batch, and the match is accepted only
+if the like \emph{after} the batch is accepted, which
+\texttt{getAfter()} makes checkable.
+
+\begin{lstlisting}[float=tbp,language=Rules, caption={Rules for likes and matches (excerpt of \texttt{firestore.rules})}, label={lst:rules}]
+function likeAfter(id) { return getAfter(/databases/$(database)/documents/likes/$(id)).data; }
+
+match /likes/{likeId} {
+  allow create: if signedIn()
+    && request.resource.data.buyerUid == request.auth.uid
+    && likeId == request.auth.uid + '_' + request.resource.data.productId
+    && productDoc(request.resource.data.productId).vendorId == request.resource.data.vendorId
+    && request.resource.data.vendorId != request.auth.uid
+    && request.resource.data.type in ['swipe', 'super']
+    && request.resource.data.status in ['pending', 'accepted']
+    // Super swipes and auto-matching shops may start accepted; plain swipes wait for the vendor.
+    && (request.resource.data.status == 'pending'
+        || request.resource.data.type == 'super'
+        || (productDoc(request.resource.data.productId).superOnly == false
+            && shopDoc(request.resource.data.shopId).autoMatchUntil != null
+            && shopDoc(request.resource.data.shopId).autoMatchUntil > request.time))
+    && !(request.resource.data.type == 'swipe'
+         && productDoc(request.resource.data.productId).superOnly == true);
+}
+
+match /matches/{matchId} {
+  // Buyer creates it together with an accepted like (super swipe / auto-match);
+  // vendor creates it when accepting a pending like.
+  allow create: if signedIn()
+    && validMatch(request.resource.data)
+    && likeAfter(matchId).status == 'accepted'
+    && ((request.resource.data.buyerUid == request.auth.uid)
+        || (request.resource.data.vendorId == request.auth.uid));
+}
+\end{lstlisting}
+
+The rules have two known gaps, both found during the final evaluation
+and discussed in Section~\ref{sec:analysis}: vendor documents, which
+hold the owner's phone, email and payout identifiers, are readable by
+anyone, and user profiles by any signed-in user (defect D3); and
+balances are written by the client, so the rules can check only that
+they stay non-negative integers.
+
+\subsection{Project Structure}
+
+The repository keeps the application, its tests and its delivery
+configuration together. Table~\ref{tab:loc} sizes the source tree.
+
+\begin{lstlisting}[float=tbp,numbers=none, caption={Repository layout (abridged)}, label={lst:tree}]
+Window/
+|-- .github/workflows/      ci.yml, android.yml, firebase.yml, mkdocs.yml
+|-- code/
+|   |-- android/            Capacitor Android project (MainActivity.java: WebView + Razorpay bridge)
+|   |-- src/
+|   |   |-- app/            router, guards, ShopperShell and VendorShell layouts
+|   |   |-- components/     camera, cropper, location picker, OTP field, range slider, tag picker, UI kit
+|   |   |-- features/       auth, bag, chat, economy, entry, feed, intro, matches, metrics,
+|   |   |                   notifications, onboarding, products, profile, reviews, shop, vendor
+|   |   `-- lib/            db, firebase, geo, razorpay, telemetry, types, upload, otp, prefs, ...
+|   |-- tests/              unit/ (Vitest), rules/ (rules-unit-testing), e2e/ (emulator flow)
+|   |-- scripts/            seed.ts and catalogue data for the demo shops
+|   |-- firestore.rules     security rules (242 lines)
+|   `-- vercel.json         SPA rewrite and immutable caching for /assets
+|-- docs/, mkdocs.yml       documentation site
+|-- project-proposal/       proposal
+|-- project-report-prototype-stage/   mid-semester report
+`-- project-report-final/   this report: Window_report_final.tex, diagrams/, screenshots/
+\end{lstlisting}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{|l|r|r|}
+  \hline
+  \textbf{Part of \texttt{code/src}} & \textbf{Files} & \textbf{Lines} \\
+  \hline
+  \texttt{features/} (16 feature folders) & 34 & 3,230 \\
+  \hline
+  \texttt{lib/} (data layer, services, types) & 15 & 1,706 \\
+  \hline
+  \texttt{components/} & 11 & 941 \\
+  \hline
+  \texttt{app/} (router, guards, layouts) & 4 & 312 \\
+  \hline
+  Entry files and global CSS & 4 & 322 \\
+  \hline
+  \textbf{Total (TypeScript, TSX, CSS)} & \textbf{68} & \textbf{6,511} \\
+  \hline
+  \texttt{code/tests} (unit, rules, end-to-end) & 6 & 466 \\
+  \hline
+\end{tabular}
+\caption{Size of the source tree (tracked files, v0.5.5)}
+\label{tab:loc}
+\end{table}
+
+\section{Implementation Details}
+
+Six modules implement the fifteen use cases of
+Figure~\ref{fig:usecase}. Table~\ref{tab:usecases} maps each use case
+to its module, and the subsections below describe the modules in
+order, with the improvements made since the mid-semester build.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|l|L{5.6cm}|L{2.6cm}|L{3.6cm}|}
+  \hline
+  \textbf{ID} & \textbf{Use case} & \textbf{Actor} & \textbf{Module} \\
+  \hline
+  UC-01 & Pick an area and up to three interests & Guest & 1: Onboarding and feed \\
+  \hline
+  UC-02 & Swipe through the local feed & Guest & 1: Onboarding and feed \\
+  \hline
+  UC-03 & Like a product (log in on the first like) & Shopper & 2: Likes and matching \\
+  \hline
+  UC-04 & Super swipe to claim a product & Shopper & 2: Likes and matching \\
+  \hline
+  UC-05 & Chat about a product & Shopper, Seller & 3: Chat and alerts \\
+  \hline
+  UC-06 & Receive stock alerts & Shopper & 3: Chat and alerts \\
+  \hline
+  UC-07 & Review a product after chatting & Shopper & 3: Chat and alerts \\
+  \hline
+  UC-08 & Buy swipes or super swipes & Shopper & 5: Economy and payments \\
+  \hline
+  UC-09 & Open a shop in four steps & Seller & 4: Seller tools \\
+  \hline
+  UC-10 & List a product with the camera & Seller & 4: Seller tools \\
+  \hline
+  UC-11 & Accept or pass a pending like & Seller & 2: Likes and matching \\
+  \hline
+  UC-12 & Release a claimed product & Seller & 2: Likes and matching \\
+  \hline
+  UC-13 & Update stock availability & Seller & 3: Chat and alerts \\
+  \hline
+  UC-14 & Set the auto message and auto-matcher & Seller & 5: Economy and payments \\
+  \hline
+  UC-15 & Buy upload tokens and decorations & Seller & 5: Economy and payments \\
+  \hline
+\end{tabular}
+\caption{Use cases and the modules that implement them}
+\label{tab:usecases}
+\end{table}
+
+\subsection{Module 1: Shopper Onboarding and the Local Feed}
+
+The app opens on an illustrated storefront; tapping the doors is also
+the moment the app asks for location permission, so the map never asks
+unexpectedly. The shopper then pins an area by GPS, by place search or
+by dragging the pin, and picks up to three interests
+(Figure~\ref{fig:shopper}a--c). Guests can swipe straight away; the
+balances read ``--'' until they log in.
+
+Each product carries a geohash copied from its shop. The feed asks
+Firestore for the geohash ranges that cover the radius
+(\texttt{fetchLocalProducts}), drops products outside the exact
+distance, already swiped or unavailable, and ranks the rest with
+Listing~\ref{lst:rank}: products that match an interest first, nearest
+first within each group. If fewer than twenty products remain, the
+radius steps from 10 to 25 to 50~km, and a chip lets the shopper choose
+the radius by hand.
+
+\begin{lstlisting}[float=tbp,language=TypeScript, caption={Feed ranking (\texttt{features/feed/rank.ts})}, label={lst:rank}]
+/** Keeps products inside the radius; interest matches first, then nearest first. */
+export function rankFeed(products: Product[], center: LatLng, radiusKm: number,
+                         interests: string[]): RankedProduct[] {
+  const seen = new Set<string>()
+  const out: RankedProduct[] = []
+  for (const p of products) {
+    if (seen.has(p.id) || p.lat === null || p.lng === null) continue
+    seen.add(p.id)
+    const d = distanceKm(center, { lat: p.lat, lng: p.lng })
+    if (d > radiusKm) continue
+    out.push({ ...p, distanceKm: d, matchesInterests: matchesInterests(p, interests) })
+  }
+  return out.sort((a, b) => Number(b.matchesInterests) - Number(a.matchesInterests)
+                            || a.distanceKm - b.distanceKm)
+}
+\end{lstlisting}
+
+The top card can be dragged, tapped to flip, or driven with the arrow
+keys. Dragging lights the edge of the screen and stamps the card
+\textsc{like} or \textsc{nope}. The back of the card shows the product
+code, the price range, the payment modes, the tags, the shop and the
+cost of liking it (Figure~\ref{fig:shopper}e). Every buyer receives five
+free swipes a day and two super swipes on the first log-in from the
+Android app.
+
+\begin{figure}[htbp]
+  \centering
+  \shot{storefront.jpg}{(a) Storefront}\hfill
+  \shot{shopper_location.jpg}{(b) Area}\hfill
+  \shot{shopper_interests.jpg}{(c) Interests}\hfill
+  \shot{feed_guest.jpg}{(d) Guest feed}\\[8pt]
+  \shot{card_back.jpg}{(e) Card back}\hfill
+  \shot{login_sheet.jpg}{(f) Log in to like}\hfill
+  \shot{feed_signed_in.jpg}{(g) Signed-in feed}\hfill
+  \shot{shop_public.jpg}{(h) Shop page}
+  \caption{Shopper onboarding and feed: (a) the storefront intro;
+    (b) the area pinned at Thapar Institute; (c) three interests;
+    (d) a guest's feed within 10~km; (e) the back of a card with code
+    WN-SCENTE, a price range and its cost; (f) the sheet a guest sees on
+    the first like; (g) the feed with balances after log-in; (h) a
+    shop's public page.}
+  \label{fig:shopper}
+\end{figure}
+
+\subsection{Module 2: Likes, Super Swipes and Matching}
+
+A right swipe costs one swipe and writes, in one batch, the swipe
+record, a \emph{pending} like and the buyer's new balance
+(Listing~\ref{lst:recordlike}). For five seconds a circular prompt then
+offers to upgrade the like to a super swipe
+(Figure~\ref{fig:matching}a). A super swipe costs one super swipe and
+does everything at once: the like starts accepted, the match is created
+and the product is claimed for this buyer in the same batch, so the
+chat opens immediately and other shoppers stop seeing the product
+(Figure~\ref{fig:matching}b). Products marked ``super swipes only''
+refuse plain swipes in the client and in the rules. A shop that buys a
+day of the auto-matcher (99.99 rupees) accepts every plain swipe
+instantly.
+
+\begin{lstlisting}[float=tbp,language=TypeScript, caption={One batch per like (\texttt{lib/db.ts}, \texttt{recordLike}, abridged)}, label={lst:recordlike}]
+export async function recordLike(buyer: UserProfile, product: Product,
+                                 type: LikeType): Promise<LikeOutcome> {
+  if (type === 'swipe' && product.superOnly) throw new Error('This product only accepts super swipes.')
+  if (type === 'swipe' && buyer.swipes <= 0) throw new Error('No swipes left.')
+  if (type === 'super' && buyer.superSwipes <= 0) throw new Error('No super swipes left.')
+  if (product.claimedBy && product.claimedBy !== buyer.uid)
+    throw new Error('Someone already claimed this product with a super swipe.')
+  const shop = product.shopId ? await getShop(product.shopId) : null
+  const instant = type === 'super' || autoMatchActive(shop)
+  const clientTs = Date.now()
+  const likeId = likeIdFor(buyer.uid, product.id)            // buyerUid_productId
+  const batch = writeBatch(db)
+  batch.set(refs.swipe(buyer.uid, product.id), { direction: 'right', type, clientTs, createdAt: serverTimestamp() })
+  batch.set(refs.like(likeId), { buyerUid: buyer.uid, /* buyer, vendor, shop, product fields */ type,
+    status: instant ? 'accepted' : 'pending', createdAt: serverTimestamp(),
+    decidedAt: instant ? serverTimestamp() : null })
+  // Absolute values (not increment) so profiles that predate the balances cannot go negative.
+  batch.update(refs.user(buyer.uid), type === 'swipe'
+    ? { swipes: Math.max(0, buyer.swipes - 1) }
+    : { superSwipes: Math.max(0, buyer.superSwipes - 1) })
+  if (instant) batch.set(refs.match(likeId), matchData(buyer, product, type, shop, clientTs))
+  if (type === 'super') claimInBatch(batch, buyer, product, likeId)
+  await batch.commit()
+  return instant ? { kind: 'matched', matchId: likeId } : { kind: 'pending', likeId }
+}
+\end{lstlisting}
+
+The seller's home screen lists reserved super swipes, which the seller
+can chat about or release, above the pending likes, which the seller
+accepts or passes (Figure~\ref{fig:matching}d). Accepting flips the like
+to accepted and creates the match in one batch; the match copies the
+shop's automatic message so the chat opens with it.
+Figure~\ref{fig:activity} traces the whole flow across both actors.
+
+\begin{figure}[htbp]
+  \centering
+  \shot{upgrade_prompt.jpg}{(a) Upgrade prompt}\hfill
+  \shot{super_claimed.jpg}{(b) Claimed}\hfill
+  \shot{bag_liked.jpg}{(c) Liked products}\hfill
+  \shot{vendor_likes.jpg}{(d) Seller inbox}
+  \caption{Likes and matching: (a) the five-second prompt to upgrade a
+    like; (b) the banner after a super swipe claims a product; (c) the
+    shopper's bag with claimed and pending likes; (d) the seller's
+    inbox with two reserved super swipes (chat or release) and one
+    pending like (accept or pass).}
+  \label{fig:matching}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \input{diagrams/activity}
+  \caption{Activity diagram from choosing an area to reviewing a
+    product, partitioned by actor. Green actions are single atomic
+    batches.}
+  \label{fig:activity}
+\end{figure}
+
+\subsection{Module 3: Chat, Stock Alerts and Reviews}
+
+Chat is a \texttt{messages} sub-collection under the match, read with a
+real-time listener. Sending a message is one batch that appends the
+message and updates the match's last-message fields and the other
+party's unread counter. When a seller changes a product's availability,
+\texttt{setAvailability} updates the product and then writes one batch
+that sets the new state on every match for that product and adds an
+alert for each matched buyer (Listing~\ref{lst:fanout}). The chat header
+and the Alerts screen on the buyer's phone update within a fraction of a
+second (Figure~\ref{fig:chat}, Section~\ref{sec:perf}). After chatting, a buyer can leave a
+rating from one to five stars, and the rules accept it only if the
+match exists. Figure~\ref{fig:sequence} shows these exchanges and where
+each latency metric is measured.
+
+\begin{lstlisting}[float=tbp,language=TypeScript, caption={Stock-change fan-out from the seller's phone (\texttt{lib/db.ts}, abridged)}, label={lst:fanout}]
+export async function setAvailability(product: Product, availability: Availability): Promise<number> {
+  await updateDoc(refs.product(product.id), { availability, updatedAt: serverTimestamp() })
+  const q = query(refs.matches(), where('vendorId', '==', product.vendorId),
+                  where('productId', '==', product.id))
+  const snap = await getDocs(q)
+  if (snap.empty) return 0
+  const label: Record<Availability, string> =
+    { in_stock: 'is back in stock', low: 'is almost sold out', out_of_stock: 'is out of stock' }
+  const batch = writeBatch(db)
+  for (const d of snap.docs) {
+    const m = fromQuerySnap<Match>(d)
+    batch.update(refs.match(m.id), { productAvailability: availability })
+    batch.set(doc(refs.notifications(m.buyerUid)), {
+      type: 'availability', matchId: m.id, productId: product.id, title: product.title,
+      body: `${product.title} from ${product.shopName || product.vendorName} ${label[availability]}.`,
+      availability, read: false, createdAt: serverTimestamp(),
+      sentAt: Date.now(),   // start of availability_sync_ms
+    })
+  }
+  await batch.commit()
+  return snap.size
+}
+\end{lstlisting}
+
+\begin{figure}[htbp]
+  \centering
+  \shot{bag_chats.jpg}{(a) Chats}\hfill
+  \shot{buyer_chat.jpg}{(b) Buyer's chat}\hfill
+  \shot{vendor_chat.jpg}{(c) Seller's chat}\hfill
+  \shot{alerts.jpg}{(d) Alerts}
+  \caption{Chat and alerts: (a) the shopper's chat list; (b) the buyer's
+    chat, opened by the shop's automatic message, with the header
+    showing FEW LEFT after the seller's stock change and a prompt to
+    review; (c) the same chat on the seller's phone; (d) the alerts for
+    ``almost sold out'' and for an accepted like.}
+  \label{fig:chat}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \input{diagrams/sequence}
+  \caption{Sequence diagram of a super swipe, a chat message and a stock
+    change. The boxed notes mark the start and end of each telemetry
+    metric reported in Chapter~3.}
+  \label{fig:sequence}
+\end{figure}
+
+\subsection{Module 4: Seller Onboarding and the Catalogue}
+
+On the website, the seller entry explains that selling happens in the
+app and offers the APK, while still allowing the browser
+(Figure~\ref{fig:seller}a). The set-up wizard has four steps on a
+progress rail: name, up to three tags and an optional website; the
+shop's location on a map with GPS, place search and a draggable pin; a
+storefront photo; and the owner's name, phone and email, with the phone
+and the email each verified by a one-time code (simulated: the code is
+\texttt{0000}). Google
+Sign-In fills the name and a verified email in one tap, and a shopper
+who already has an account becomes a seller without a second account.
+
+The plus button opens a live camera preview, or the gallery. The photo
+is compressed on the device and cropped to 3:4, then described: tags
+from a curated vocabulary that excludes food, medical items and
+electronics; a name, for which a code such as \texttt{WN-7F3K2Q} is
+generated; a description of at most 150 words; a price range typed as
+two numbers and fine-tuned with a dual-thumb slider; the shop; the accepted
+payment modes; and a ``super swipes only'' switch. Listings are metered:
+one upload token allows ten products, and new sellers get one token.
+
+\begin{figure}[htbp]
+  \centering
+  \shot{vendor_download.jpg}{(a) Web entry}\hfill
+  \shot{vendor_landing.jpg}{(b) Sell on Window}\hfill
+  \shot{setup_shop.jpg}{(c) Step 1: shop}\hfill
+  \shot{setup_location.jpg}{(d) Step 2: location}\\[8pt]
+  \shot{setup_owner.jpg}{(e) Step 4: owner}\hfill
+  \shot{camera.jpg}{(f) Camera}\hfill
+  \shot{product_form.jpg}{(g) Product form}\hfill
+  \shot{vendor_products.jpg}{(h) Products}
+  \caption{Seller tools: (a) the website's seller entry; (b) the
+    seller landing page; (c)--(e) the set-up wizard (shop and tags,
+    map location with address, owner with verified phone and email);
+    (f) the in-app camera; (g) the product form with the price-range
+    slider, shop selector, payment modes and the super-swipes-only
+    switch; (h) the product list with availability controls.}
+  \label{fig:seller}
+\end{figure}
+
+\subsection{Module 5: Economy and Razorpay Payments}
+
+The economy limits spam, which the proposal named as the main risk of
+unpriced listings, and gives sellers a signal: a buyer spends a scarce
+super swipe only on a product they want. Swipes come in bundles of 10,
+15 and 25 (350, 950 and 1,200 rupees, list prices struck through), super
+swipes in bundles of 5, 10 and 15, upload tokens in bundles of 5 to 20
+(499.99 to 1,999.99 rupees), the auto-matcher costs 99.99 rupees a day,
+and frame and badge decorations cost 99 to 249 rupees
+(Figure~\ref{fig:economy}).
+
+Version 0.5.1 replaced the simulated purchases with Razorpay Standard
+Checkout~\cite{razorpay}. The client loads the checkout script, asks the
+order endpoint for an order id (v0.5.3), and opens the checkout with UPI
+first. Inside the Android WebView, UPI apps would not open: v0.5.2
+declared the UPI apps' package visibility and an intent launcher, v0.5.4
+replaced the WebView's user agent with Chrome's and opened \texttt{upi://}
+links as Android intents, and v0.5.5 added a
+\texttt{RazorpayWebViewBridge}, in Java and in JavaScript, that gives the
+checkout a list of UPI apps (Google Pay, PhonePe, Paytm, BHIM and
+others) to launch. On success, \texttt{purchase()} records the payment
+id and credits the balance in one batch; a dismissed or failed checkout
+credits nothing.
+
+\begin{figure}[htbp]
+  \centering
+  \shot[0.3]{swipe_shop.jpg}{(a) Swipe shop}\hfill
+  \shot[0.3]{shop_tokens.jpg}{(b) Upload tokens}\hfill
+  \shot[0.3]{shop_manage.jpg}{(c) Shop management}
+  \caption{Economy: (a) swipe bundles with struck-through list prices,
+    secured by Razorpay; (b) upload-token bundles; (c) the automatic
+    message, the one-day auto-matcher and decorations.}
+  \label{fig:economy}
+\end{figure}
+
+\subsection{Module 6: Delivery Pipeline and Telemetry}
+
+Four GitHub Actions workflows and Vercel's Git integration deliver every
+change (Figure~\ref{fig:cicd}). \texttt{ci.yml} runs on pushes to
+\texttt{main} and on pull requests that touch \texttt{code/}: one job
+lints, type-checks, runs the unit tests and builds; a second job starts
+the Firebase emulators on Java~21 and runs the rule tests and the
+end-to-end test. \texttt{android.yml} runs on pushes to \texttt{main}
+that touch \texttt{code/} and on every \texttt{v*} tag: it builds the
+web bundle with production keys, syncs it into the Android project,
+decodes the release keystore from a repository secret and builds a
+signed APK, which it attaches to the GitHub Release of the tag.
+\texttt{firebase.yml} deploys the rules and indexes when they change,
+\texttt{mkdocs.yml} publishes the documentation, and Vercel deploys
+\texttt{main} to production and every pull request to a preview.
+
+\begin{figure}[htbp]
+  \centering
+  \input{diagrams/cicd}
+  \caption{Delivery pipeline. Durations are medians over the 25 most
+    recent runs of each workflow.}
+  \label{fig:cicd}
+\end{figure}
+
+To measure the objectives without a server, the client records three
+metrics in a telemetry module (\texttt{lib/telemetry.ts}) that keeps
+the last 500 samples on the device: \texttt{swipe\_to\_match\_ms}, from
+the right swipe until the server confirms the match;
+\texttt{message\_delivery\_ms}, from the sender's clock to the message
+arriving on the other device; and \texttt{availability\_sync\_ms}, from
+the seller's stock change to the alert arriving on the buyer's device.
+An ``Evaluation metrics'' page under the profile shows the median, the
+maximum and the number of samples of each, plus a server-side
+swipe-to-match figure computed from document timestamps
+(Figure~\ref{fig:metrics}).
+
+\subsection{Improvements over the Proposal}
+
+Table~\ref{tab:changes} lists what changed between the proposal and the
+final system, and why.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|L{3.6cm}|L{4.1cm}|L{5.9cm}|}
+  \hline
+  \textbf{Proposal} & \textbf{Final system} & \textbf{Reason} \\
+  \hline
+  Tauri desktop application & Android app and website from one React build &
+    Local shopping happens on phones; one build serves both through
+    Capacitor. \\
+  \hline
+  Supabase or Firebase for real time & Cloud Firestore and Firebase Authentication &
+    Listeners, offline cache and testable rules with no server to run. \\
+  \hline
+  Cloud storage for images & Cloudinary unsigned uploads &
+    A free image CDN with resizing; Cloud Storage for Firebase requires
+    the paid plan. \\
+  \hline
+  No payment gateway & Razorpay UPI for the in-app economy &
+    The economy needed real prices; products themselves are still paid
+    to the seller directly. \\
+  \hline
+  Right swipe opens a chat & Pending like, seller accepts; super swipe
+    claims instantly & Sellers choose whom to talk to, which limits
+    spam; a super swipe still opens the chat at once. \\
+  \hline
+  Limit daily swipes (risk mitigation) & 5 free swipes a day, paid bundles, super swipes &
+    Turns the spam control into a signal of intent. \\
+  \hline
+  Push notifications & In-app alerts with live listeners &
+    Sending push messages needs server code, which the free plan
+    cannot run. \\
+  \hline
+\end{tabular}
+\caption{Changes from the proposal to the final system}
+\label{tab:changes}
+\end{table}
+
+% ===== CHAPTER 3: RESULTS & EVALUATION =====
+
+\chapter{Results and Evaluation}
+
+\section{Testing Methodology}
+
+We tested at five levels (Table~\ref{tab:testlevels}). All automated
+results below come from a run on 2 December 2026 against the final
+commit.
+
+\begin{itemize}
+  \item \textbf{Unit testing.} Vitest covers pure logic: product codes,
+    word counts, date keys and bundle tables (6 tests); prices, medians,
+    initials and relative times (9 tests); feed ranking by radius,
+    interest and distance (4 tests).
+  \item \textbf{Security-rule testing.} \texttt{@firebase/}\allowbreak\texttt{rules-unit-testing}
+    drives the rules on the emulator as a buyer, a seller and a
+    stranger (19 tests, listed in Table~\ref{tab:ruletests}).
+  \item \textbf{End-to-end testing.} One Vitest suite runs the real data
+    layer against the Auth and Firestore emulators through eight steps,
+    from a seller listing two products to a stranger being denied the
+    chat.
+  \item \textbf{Performance testing.} The telemetry module recorded
+    every latency sample during a scripted session on the local
+    emulator with Chrome's mobile emulation; a performance trace and a
+    Lighthouse audit measured the production website; GitHub's run
+    history gave the pipeline durations.
+  \item \textbf{User acceptance testing (UAT).} We walked through the
+    use cases of Table~\ref{tab:usecases} as a guest, a shopper and a
+    new seller, with the buyer and the seller in separate browser
+    contexts, against a seeded catalogue of four Patiala shops (Canvas
+    \& Clay, Haveli Homeware, Patiala Threads, Kicks Corner) and sixty
+    products. We recorded each screen and logged every deviation from
+    the expected behaviour. The build carries a live Razorpay key, so the
+    payment use cases stopped at the Buy buttons: we made no payment and
+    did not open the checkout.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|L{2.6cm}|L{4.2cm}|r|L{4.6cm}|}
+  \hline
+  \textbf{Level} & \textbf{Tool} & \textbf{Cases} & \textbf{Scope} \\
+  \hline
+  Static checks & oxlint, \texttt{tsc -b} & -- & All of \texttt{code/src} \\
+  \hline
+  Unit & Vitest, jsdom & 19 & Formatting, economy, ranking \\
+  \hline
+  Security rules & \texttt{@firebase/}\allowbreak\texttt{rules-unit-testing} & 19 & Every collection in \texttt{firestore.rules} \\
+  \hline
+  End-to-end & Vitest + Auth and Firestore emulators & 8 & Buyer and seller flow through \texttt{db.ts} \\
+  \hline
+  Performance & Telemetry, Chrome trace, Lighthouse & 33 samples & Latency, web vitals, accessibility \\
+  \hline
+  Acceptance & Manual walkthrough, two browser contexts & 30 screens & Both faces; payments up to the Buy button \\
+  \hline
+\end{tabular}
+\caption{Test levels}
+\label{tab:testlevels}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|r|L{12.6cm}|}
+  \hline
+  \textbf{\#} & \textbf{Rule test (\texttt{tests/rules/firestore.rules.test.ts})} \\
+  \hline
+  1 & Creates own profile; balances must be non-negative integers \\ \hline
+  2 & Role is immutable; preferences are limited \\ \hline
+  3 & Anyone with a vendor document may create shops for themselves only \\ \hline
+  4 & The verified flag cannot be set by the owner \\ \hline
+  5 & Only the shop owner creates products in that shop \\ \hline
+  6 & Anyone can read a product; only the owner updates it \\ \hline
+  7 & A plain right swipe is a pending like with no match \\ \hline
+  8 & A plain swipe cannot start accepted and cannot target super-only products \\ \hline
+  9 & A super swipe creates the like and the match, claims the product and notifies the seller in one batch \\ \hline
+  10 & A buyer cannot claim a product without a super like, or change anything else on it \\ \hline
+  11 & The seller releases a claim \\ \hline
+  12 & An auto-matching shop lets a plain swipe match instantly \\ \hline
+  13 & The vendor accepts a pending like by creating the match; others cannot \\ \hline
+  14 & A buyer cannot flip their own plain like to accepted, but may upgrade it to a super swipe with a match \\ \hline
+  15 & Only participants read matches and likes \\ \hline
+  16 & Participants chat; outsiders cannot; the sender cannot be spoofed \\ \hline
+  17 & Purchases are recorded for oneself only \\ \hline
+  18 & A vendor may notify a matched buyer and nobody else \\ \hline
+  19 & A review requires a match and a valid rating \\ \hline
+\end{tabular}
+\caption{Security-rule test inventory (19 of 19 passing)}
+\label{tab:ruletests}
+\end{table}
+
+\section{Performance Metrics}
+\label{sec:perf}
+
+Table~\ref{tab:latency} and Figure~\ref{fig:latency} give every latency
+sample the app recorded on 2 December 2026. Both parties ran in
+isolated Chrome contexts on one machine against the local Firebase
+emulator, so the figures measure the application's own overhead without
+mobile-network delay and are lower bounds. The mid-semester report
+measured the same metrics in production on a mid-range Android phone on
+campus Wi-Fi: about 0.4~s, 0.5~s and 1~s. Every figure, local or
+production, is far inside its target.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{|l|r|r|r|r|}
+  \hline
+  \textbf{Metric} & \textbf{Target} & \textbf{Median} & \textbf{Max} & $\mathbf{n}$ \\
+  \hline
+  Swipe $\rightarrow$ match (client) & $\le 2000$ ms & 164.5 ms & 224 ms & 12 \\
+  \hline
+  Message delivery & $\le 1000$ ms & 62 ms & 134 ms & 11 \\
+  \hline
+  Availability sync & $\le 2000$ ms & 47.5 ms & 59 ms & 10 \\
+  \hline
+  Swipe $\rightarrow$ match (server timestamps) & -- & 13 ms & -- & 13 \\
+  \hline
+\end{tabular}
+\caption{Latency measured by the app's telemetry (local emulator, 2 December 2026)}
+\label{tab:latency}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \input{diagrams/latency}
+  \caption{Every latency sample on a logarithmic scale. Black bars are
+    medians; dashed rules are the targets from the objectives.}
+  \label{fig:latency}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \shot[0.3]{metrics.jpg}{Metrics page}
+  \caption{The in-app metrics page that produced
+    Table~\ref{tab:latency}.}
+  \label{fig:metrics}
+\end{figure}
+
+Table~\ref{tab:web} reports the production website, measured on the
+same day with Chrome's mobile emulation, ``Fast 4G'' throttling and a
+four-times CPU slowdown. The page responds quickly (TTFB 168~ms) and
+does not shift (CLS 0.01), but the largest paint arrives at 3.8~s, of
+which 2.1~s is load delay: the whole application ships as one
+1.34~MB JavaScript chunk that must download and run before the first
+screen renders.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{|l|r|}
+  \hline
+  \textbf{Measure (shopwindow.vercel.app, mobile)} & \textbf{Result} \\
+  \hline
+  Time to first byte & 168 ms \\
+  \hline
+  Largest Contentful Paint & 3,830 ms \\
+  \hline
+  Cumulative Layout Shift & 0.01 \\
+  \hline
+  Lighthouse accessibility / best practices / SEO & 88 / 96 / 92 \\
+  \hline
+  JavaScript bundle (one chunk) & 1,344 kB (402 kB gzip) \\
+  \hline
+  CSS & 93 kB (20.6 kB gzip) \\
+  \hline
+  Production build time (2,529 modules) & 1.35 s \\
+  \hline
+\end{tabular}
+\caption{Web performance of the production site (2 December 2026)}
+\label{tab:web}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{|l|r|}
+  \hline
+  \textbf{Automated check} & \textbf{Result} \\
+  \hline
+  Unit tests & 19 / 19 passing \\
+  \hline
+  Security-rule tests & 19 / 19 passing \\
+  \hline
+  End-to-end steps on the emulators & 8 / 8 passing \\
+  \hline
+  Lint (oxlint, \texttt{code/src}) & 0 errors, 20 warnings \\
+  \hline
+  Type check (\texttt{tsc -b}) & 0 errors \\
+  \hline
+  CI runs (\texttt{ci.yml}, last 25) & 25 green; median 50 s (39--67 s) \\
+  \hline
+  APK builds (\texttt{android.yml}, last 25) & 25 green; median 2 min 21 s \\
+  \hline
+  Tagged releases with a signed APK & 21 / 21 (v0.1.0 to v0.5.5) \\
+  \hline
+  Time to open a shop (mid-semester) & about 3 min \\
+  \hline
+\end{tabular}
+\caption{Verification and delivery summary}
+\label{tab:tests}
+\end{table}
+
+The 20 lint warnings are of two kinds: 11 flag modules that export
+helpers next to components, which only weakens hot reloading during
+development, and 9 flag effects that set state synchronously, which
+costs an extra render. Neither changes the behaviour of the build.
+
+\section{Analysis}
+\label{sec:analysis}
+
+\subsection{Results against the Objectives}
+
+Table~\ref{tab:passfail} turns each objective into measurable criteria
+and gives a verdict. Twelve of the seventeen criteria pass, four fail
+and one was not tested. No failure comes from the automated suite: two
+come from acceptance testing (D1, D2), one from reading the rules (D3)
+and one from reading the payment code. The suite exercises the data
+layer and the rules as written, but not the screens or the gaps in the
+rules themselves.
+
+Read objective by objective, the verdicts tell one story. The latency
+targets of Objectives 1 and 2 pass by a wide margin, so speed is not
+where Window is at risk. The failures cluster at the two moments that
+decide whether a new user stays: a guest's first like, which D1 loses,
+and a seller's first shop, which D2 can block. Objective 4 passes every
+criterion, yet these defects shipped through it, which shows the limit
+of a pipeline whose tests stop at the data layer. Objective 5 is the
+weakest: the checkout is delivered, but the rules accept any
+non-negative balance from the client, so a modified client could raise
+its own balance without paying. The payment feature is not finished
+until a server verifies each payment.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|c|L{5.2cm}|L{5.4cm}|c|}
+  \hline
+  \textbf{Obj.} & \textbf{Criterion} & \textbf{Measured} & \textbf{Verdict} \\
+  \hline
+  1 & Median swipe $\rightarrow$ match $\le 2$ s & 164.5 ms local; about 0.4 s production & Pass \\
+  \hline
+  1 & Right swipe reaches the seller; acceptance opens a chat & E2E step 4; Figures~\ref{fig:matching}, \ref{fig:chat} & Pass \\
+  \hline
+  1 & A guest's first like survives log-in & Like lost after log-in (D1) & Fail \\
+  \hline
+  2 & Feed limited to 10, 25, then 50 km & Unit tests; E2E step 2 (found within 10 km, not from 200 km away) & Pass \\
+  \hline
+  2 & Message delivery $< 1$ s & 62 ms median, 134 ms max & Pass \\
+  \hline
+  2 & Stock change reaches buyers within seconds & 47.5 ms median, 59 ms max & Pass \\
+  \hline
+  3 & Open a shop in under 5 min & About 3 min & Pass \\
+  \hline
+  3 & Every seller can finish the wizard & Fails for a city-level pin (D2) & Fail \\
+  \hline
+  3 & Camera listing with crop and price range & Figure~\ref{fig:seller}f--h & Pass \\
+  \hline
+  3 & Upload quotas enforced & E2E step 1 (uploads spent from the free token) & Pass \\
+  \hline
+  3 & Seller contact and payout data private & Readable without signing in (D3) & Fail \\
+  \hline
+  4 & Lint, types, unit, rules, E2E on every push & \texttt{ci.yml}; 25 of 25 runs green & Pass \\
+  \hline
+  4 & Website deployed automatically & Vercel serves v0.5.5 & Pass \\
+  \hline
+  4 & Signed APK for every tag & 21 of 21 tags & Pass \\
+  \hline
+  4 & All automated tests pass & 46 of 46 & Pass \\
+  \hline
+  5 & UPI checkout opens in the browser and the Android WebView & Shipped in v0.5.1--v0.5.5; not opened in the final UAT (live key) & Not tested \\
+  \hline
+  5 & Balance credited only after a verified payment & Credited by the client; no server-side check & Fail \\
+  \hline
+\end{tabular}
+\caption{Pass/fail against the SMART objectives}
+\label{tab:passfail}
+\end{table}
+
+\subsection{Input, Output and Error Handling}
+
+Table~\ref{tab:io} pairs inputs with the outputs observed during UAT;
+each row is also covered by an automated test where one exists.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|L{4.2cm}|L{6.4cm}|L{3.0cm}|}
+  \hline
+  \textbf{Input} & \textbf{Observed output} & \textbf{Evidence} \\
+  \hline
+  Right swipe on ``Suede chelsea boots'' with 10 swipes &
+    Pending like; balance 9; the like appears in the seller's inbox with
+    \textsc{accept} and \textsc{pass} &
+    Fig.~\ref{fig:matching}d; E2E 2 \\
+  \hline
+  Super swipe on ``Kolhapuri chappals'' &
+    ``Claimed: you can chat with Kicks Corner''; the seller sees a
+    reserved card; other shoppers no longer see the product &
+    Fig.~\ref{fig:matching}b; rule test 9; E2E 5 \\
+  \hline
+  Plain swipe on a super-only product & Refused; the overlay offers super swipes & E2E 3; rule test 8 \\
+  \hline
+  Seller accepts a pending like &
+    Match created; chat opens with the shop's automatic message; buyer
+    alerted ``accepted your like \ldots\ Say hi!'' &
+    Fig.~\ref{fig:chat}; E2E 4 \\
+  \hline
+  Buyer sends ``Hi! UK 9 please'' & Message on the seller's phone in 62 ms (median) & Fig.~\ref{fig:chat}c \\
+  \hline
+  Seller sets ``Few left'' &
+    Chat header shows FEW LEFT; alert ``\ldots\ is almost sold out'' &
+    Fig.~\ref{fig:chat}b, d; E2E 7 \\
+  \hline
+  A stranger opens the chat & Permission denied & Rule test 16; E2E 8 \\
+  \hline
+  Review without a match & Permission denied & Rule test 19; E2E 7 \\
+  \hline
+  Client writes a negative balance & Permission denied & Rule test 1 \\
+  \hline
+\end{tabular}
+\caption{Input and output demonstration}
+\label{tab:io}
+\end{table}
+
+Table~\ref{tab:errors} lists how the application handles failures, as
+seen during UAT or read from the code. The three payment rows come from
+\texttt{lib/razorpay.ts}, because we did not open the live checkout.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|L{3.6cm}|L{6.8cm}|L{3.1cm}|}
+  \hline
+  \textbf{Situation} & \textbf{Behaviour} & \textbf{Code} \\
+  \hline
+  GPS unavailable or denied & ``Could not get your location''; place search and the draggable pin still work & \texttt{LocationPicker} \\
+  \hline
+  Place search finds nothing & ``No places found. Try a landmark or city name.'' & \texttt{LocationPicker} \\
+  \hline
+  No swipes left & Overlay offers a super swipe, swipe bundles, or the app with two free super swipes & \texttt{FeedPage} \\
+  \hline
+  Product already claimed & ``Someone already claimed this product with a super swipe.'' & \texttt{recordLike} \\
+  \hline
+  Wizard step incomplete & ``Give your shop a name'', ``Pin your store on the map (use GPS or tap the map)'', ``Verify the phone number'' & \texttt{VendorSetupPage} \\
+  \hline
+  Checkout script fails to load & ``Could not load Razorpay payment gateway. Please check your network connection.'' & \texttt{lib/razorpay.ts} \\
+  \hline
+  Order endpoint unreachable & Falls back to a checkout without an order id & \texttt{lib/razorpay.ts} \\
+  \hline
+  Checkout dismissed or payment failed & Nothing is credited; a failure shows Razorpay's reason & \texttt{lib/razorpay.ts} \\
+  \hline
+  A write is denied by the rules & The screen shows an error banner with the reason & \texttt{ErrorBanner} \\
+  \hline
+\end{tabular}
+\caption{Error handling}
+\label{tab:errors}
+\end{table}
+
+\subsection{User Acceptance Testing Findings}
+
+Acceptance testing and a review of the rules found six defects that the
+automated suite missed (Table~\ref{tab:uat}). We report them as found;
+fixing them is the first item of future work.
+
+We rated a defect High when it silently loses a user's action or blocks
+onboarding (D1, D2), Medium when it exposes personal data without
+breaking a feature (D3), and Low when only the wording is wrong (D4 to
+D6). All six escaped the automated suite for the same reason: the tests
+call the data layer with complete, well-formed inputs, while D1, D4, D5
+and D6 live in screens, D2 needs an incomplete geocoding result, and D3
+is a rule that is permissive by design rather than broken. D2 does the
+most damage. The wizard writes the vendor document and the profile flag
+before the shop, so a failed shop write leaves the seller with an
+account that claims a shop it does not have and a wizard that refuses to
+run again (Figure~\ref{fig:uat}a).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{|c|c|L{4.2cm}|L{3.7cm}|L{3.1cm}|}
+  \hline
+  \textbf{ID} & \textbf{Severity} & \textbf{Observed} & \textbf{Cause} & \textbf{Proposed fix} \\
+  \hline
+  D1 & High &
+    A guest swipes right, logs in from the ``Log in to like this''
+    sheet, and returns to the feed; no like is written. &
+    Not isolated. The pending swipe lives only in the feed's component
+    state (\texttt{FeedPage.tsx}). &
+    Persist the pending like across log-in; add a UI test. \\
+  \hline
+  D2 & High &
+    Pinning the shop from a city-level search ends on a seller home with
+    ``0 shops''; reopening the wizard says ``You already have a shop.'' &
+    Nominatim returns no neighbourhood, \texttt{area} is
+    \texttt{undefined}, and Firestore rejects the shop after the account
+    and vendor document exist. &
+    Drop undefined fields; write vendor and shop in one batch. \\
+  \hline
+  D3 & Medium &
+    A vendor's phone, email and UPI and bank identifiers can be read
+    without signing in; any signed-in user can read every profile,
+    including its email address. &
+    \texttt{vendors} has \texttt{allow read: if true}; \texttt{users}
+    has \texttt{allow read: if signedIn()}. &
+    Move contact and payout data to owner-only documents. \\
+  \hline
+  D4 & Low &
+    With no super swipes left, an ordinary product says ``Rubber
+    flip-flops only takes super swipes.'' &
+    The overlay's headline ignores \texttt{superOnly}
+    (\texttt{FeedPage.tsx:242}). &
+    Choose the headline by \texttt{superOnly}. \\
+  \hline
+  D5 & Low &
+    Shop management says ``Prototype: payments are simulated.'' although
+    checkout is live. &
+    Stale label (\texttt{ShopManagePage.tsx}, line 229). &
+    Remove the label. \\
+  \hline
+  D6 & Low &
+    The chat list shows ``0m'' beside ``just now''. &
+    \texttt{timeAgo()} returns ``0m'' from 45 to 59 seconds. &
+    Round up to ``1m''. \\
+  \hline
+\end{tabular}
+\caption{Defects found in user acceptance testing}
+\label{tab:uat}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \shot[0.22]{uat_zero_shops.jpg}{(a) D2: ``0 shops''}\hspace{1.5cm}
+  \shot[0.22]{uat_super_copy.jpg}{(b) D4: wrong headline}
+  \caption{Two UAT defects: (a) a new seller left with no shop after a
+    city-level pin; (b) the out-of-super-swipes overlay on an ordinary
+    product.}
+  \label{fig:uat}
+\end{figure}
+
+The Lighthouse audit adds accessibility findings: secondary text
+(\texttt{\#777777} on white, 4.47:1), the green heading colour (2.08:1)
+and the blue link colour (2.44:1) miss the contrast minimums; the
+viewport sets \texttt{maximum-scale=1}, which blocks zooming; the map
+marker has no accessible name; and \texttt{/robots.txt} returns the HTML
+page because the single-page rewrite catches every path.
+
+\subsection{Challenges and Mitigations}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|L{4.6cm}|L{9.0cm}|}
+  \hline
+  \textbf{Challenge} & \textbf{Mitigation} \\
+  \hline
+  Firestore has no geographic query &
+    Geohash range scans with \texttt{geofire-common}, exact distance
+    filtering on the device, and a radius that widens from 10 to 50 km. \\
+  \hline
+  No server for fan-out, balances and quotas &
+    Atomic client batches checked document by document by the rules;
+    \texttt{getAfter()} validates a like and its match together; 19 rule
+    tests. \\
+  \hline
+  Profiles created before the economy had no balances &
+    \texttt{ensureProfileDefaults()} back-fills missing fields at log-in,
+    and balances are written as absolute values that never drop below
+    zero. \\
+  \hline
+  Camera and GPS blocked over plain HTTP on phones during development &
+    An HTTPS development server on the LAN, and permission requests at
+    predictable moments (the storefront door, the plus button). \\
+  \hline
+  An invisible full-screen gallery button swallowed every tap on Android &
+    Found on a phone, fixed in v0.4.8. \\
+  \hline
+  UPI apps would not open from the Capacitor WebView &
+    Package visibility and an intent launcher (v0.5.2), a Chrome user
+    agent (v0.5.4) and a native and JavaScript bridge (v0.5.5). \\
+  \hline
+  Measuring latency without a server &
+    On-device telemetry with a metrics page, plus server timestamps on
+    matches. \\
+  \hline
+\end{tabular}
+\caption{Challenges and mitigations}
+\label{tab:challenges}
+\end{table}
+
+Table~\ref{tab:challenges} summarises the main technical challenges. The
+project also worked within fixed constraints:
+
+\begin{itemize}
+  \item \textbf{Free tiers only.} Firebase's free plan cannot run Cloud
+    Functions, so every write comes from a client. Balances are
+    therefore written by the client, and the external order service
+    does not yet verify payments.
+  \item \textbf{Simulated one-time codes.} Phone and email verification
+    accept \texttt{0000}; no SMS or email provider is connected.
+  \item \textbf{Public geocoding.} Nominatim's free service limits the
+    request rate and returns coarse results for city-level queries,
+    which exposed defect D2.
+  \item \textbf{Android only.} Capacitor can build for iOS, but we had no
+    Apple developer account or test devices.
+  \item \textbf{Live payment keys in development.} The Razorpay key in
+    the build is a live key and checkout stays enabled against the
+    emulator, so developers must not complete a checkout while testing.
+\end{itemize}
+
+% ===== CHAPTER 4: CONCLUSION =====
+
+\chapter{Conclusion}
+
+\section{Summary of Work}
+\label{sec:summary}
+
+We set out to make local shopping feel like swiping through a shop
+window, and Window now does that end to end. A shopper picks an area and
+interests, swipes real products from nearby sellers, likes or claims
+one, chats with the seller and is told when its stock changes; a seller
+opens a shop from a phone, photographs products, accepts likes, chats
+and updates stock; both pay for the economy through UPI. One code base
+runs as a website and as a signed Android application, 46 automated
+checks guard every change, and every tagged version is published
+automatically. Table~\ref{tab:milestones} records the milestones.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{|L{3.0cm}|l|l|L{6.1cm}|}
+  \hline
+  \textbf{Milestone} & \textbf{Releases} & \textbf{Date} & \textbf{Delivered} \\
+  \hline
+  Proposal & -- & 13 Aug 2026 & Repository and project proposal \\
+  \hline
+  First increment & v0.1.0--v0.1.1 & 9 Oct 2026 & App, CI, signed APK, documentation, end-to-end emulator test, product photos \\
+  \hline
+  Entry flow & v0.2.0 & 9 Oct 2026 & Guest swiping with log-in on the first like; seller set-up wizard \\
+  \hline
+  Local feed & v0.3.0 & 9 Oct 2026 & Design system, local-area feed, Google Sign-In, photo uploads \\
+  \hline
+  Two-sided product & v0.4.0 & 9 Oct 2026 & Shopper and seller layouts, likes economy, camera product flow, shops \\
+  \hline
+  Redesign (mid-semester build) & v0.4.1--v0.4.6 & 9 Oct 2026 & Storybook design, storefront intro, location pre-ask, HTTPS LAN server, five-second super-swipe prompt, progress rail \\
+  \hline
+  Hardening & v0.4.7--v0.5.0 & 9 Oct 2026 & Corner notches, Android product-creation fix, live camera preview, super swipes that reserve products \\
+  \hline
+  Real payments & v0.5.1--v0.5.5 & 11 Oct 2026 & Razorpay checkout, UPI intents, server-side orders, WebView bridge \\
+  \hline
+  Final evaluation & -- & 2 Dec 2026 & 46 automated checks, UAT, latency and web benchmarks, this report \\
+  \hline
+\end{tabular}
+\caption{Milestone history (dates are the commit dates recorded in the repository)}
+\label{tab:milestones}
+\end{table}
+
+\section{Key Findings}
+
+\begin{itemize}
+  \item \textbf{Finding 1:} A marketplace with no server of its own works
+    for the social part of the product when the database rules are
+    treated as the application's contract and tested like code. It does
+    not work for money: a client that can credit its own balance needs
+    a server to verify each payment.
+  \item \textbf{Finding 2:} Latency is dominated by the network, not by
+    the application. The app's own overhead is 47.5 to 164.5~ms at the
+    median, 12 to 42 times below the targets, which leaves most of each
+    budget to the network; the mid-semester production figures (0.4 to
+    1~s on campus Wi-Fi) met every target.
+  \item \textbf{Finding 3:} The pipeline made 21 releases cheap and kept
+    every one of the last 25 CI runs and APK builds green, yet one
+    walkthrough found six defects. Tests of the data layer and the rules
+    do not catch faults in screens, navigation and copy; the project
+    needs tests that drive the user interface.
+  \item \textbf{Finding 4:} The playful brand colours carry an
+    accessibility cost: the signature green on white has a contrast of
+    2.08:1, too low for text.
+\end{itemize}
+
+\section{Future Work and Recommendations}
+
+\begin{enumerate}
+  \item Fix defects D1 to D6, each with a regression test.
+  \item Verify payments on a server: check Razorpay's signature in a
+    cloud function or in the order service, credit balances there, and
+    make balances read-only for clients.
+  \item Move vendor contact and payout data, and users' email addresses
+    and phone numbers, into owner-only documents, and share contact
+    details with a buyer only after a match.
+  \item Split the 1.34~MB bundle by route (seller tools, maps and checkout
+    load on demand) to bring the largest paint under 2.5~s.
+  \item Darken the text colours, allow zooming and label the map marker
+    to raise the Lighthouse accessibility score above 95.
+  \item Add browser-level end-to-end tests on the emulators for the guest
+    log-in, the seller wizard and checkout dismissal.
+  \item Add push notifications for alerts and messages when the app is
+    closed, and a real one-time-code provider.
+  \item Measure engagement (swipes per session), the proposal's metric we
+    did not instrument, and publish an iOS build and a Play Store
+    listing.
+\end{enumerate}
+
+\section{Final Remarks}
+
+The most important lesson for us was the value of small, verified
+increments. Because the pipeline made each release cheap, we could
+redesign the interface, add real payments in five small releases, and
+still ship a working build every time. The final evaluation taught the
+second half of that lesson: automated checks prove that the parts work,
+but only watching a person use the product shows whether the whole
+does. Window is a marketplace, but it is also evidence that three
+students with managed services, tested rules and a disciplined pipeline
+can build and run a real two-sided application within a semester.
+
+% ===== BIBLIOGRAPHY =====
+
+% Print bibliography with heading in TOC
+\printbibliography[heading=bibintoc]
+
+\end{document}

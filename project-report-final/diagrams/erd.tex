@@ -1,0 +1,150 @@
+% Firestore data model as an ER diagram (crow's-foot notation). Each box is a
+% collection path; sub-collections are written under their parent's path.
+\begin{tikzpicture}[wfig,
+    ent/.style={draw=wink, rectangle split, rectangle split parts=2,
+      rectangle split part fill={wbluelight,white}, align=left,
+      inner sep=2.2pt, text width=41mm, anchor=north,
+      font=\fontsize{6.6}{7.9}\selectfont\sffamily},
+    rel/.style={draw=wink, line width=0.55pt},
+    one/.tip={Bar[width=2.6mm, line width=0.55pt, sep=1.3pt] Bar[width=2.6mm, line width=0.55pt]},
+    zeroone/.tip={Circle[open, length=1.6mm, width=1.6mm, line width=0.55pt, fill=white, sep=0.4pt] Bar[width=2.6mm, line width=0.55pt]},
+    zeromany/.tip={Circle[open, length=1.6mm, width=1.6mm, line width=0.55pt, fill=white, sep=0.4pt] Straight Barb[reversed, length=2.3mm, width=2.8mm, line width=0.55pt]},
+    onemany/.tip={Bar[width=2.6mm, line width=0.55pt, sep=0.8pt] Straight Barb[reversed, length=2.3mm, width=2.8mm, line width=0.55pt]},
+    legend/.style={draw=wgray, fill=white, align=left, inner sep=3pt, anchor=north,
+      text width=39mm, font=\fontsize{6.6}{7.9}\selectfont\sffamily},
+  ]
+  \providecommand{\ename}[1]{\textbf{\texttt{#1}}}
+  \providecommand{\pk}{\textbf{PK}}
+  \providecommand{\fk}{\textit{FK}}
+  \def\xa{2.7} \def\xb{7.8} \def\xc{12.9}
+
+  % ---------------- row 1 ----------------
+  \node[ent] (users) at (\xa,0) {\ename{users/\{uid\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk & uid \\
+        & role, displayName, email, phone \\
+        & location \{lat, lng, area\} \\
+        & interests (at most 3) \\
+        & swipes, superSwipes ($\ge 0$) \\
+        & hasShop, appBonusGranted \\
+    \end{tabular}};
+  \node[ent] (vendors) at (\xb,0) {\ename{vendors/\{uid\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk, \fk & uid $\to$ users \\
+        & ownerName, ownerPhone \\
+        & ownerEmail \\
+        & tokens, uploadsRemaining \\
+        & paymentIds \{upi, bank\} \\
+    \fk & primaryShopId \\
+    \end{tabular}};
+  \node[ent] (shops) at (\xc,0) {\ename{shops/\{shopId\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk & shopId \\
+    \fk & ownerUid \\
+        & name, tags (at most 3), website \\
+        & location, storefrontUrl \\
+        & autoMessage, autoMatchUntil \\
+    \end{tabular}};
+
+  \path let \p1=(users.south), \p2=(vendors.south), \p3=(shops.south) in
+    coordinate (row2) at (0,{min(\y1,\y2,\y3)-22pt});
+
+  % ---------------- row 2 ----------------
+  \node[ent] (swipes) at (\xa,0 |- row2) {\ename{users/\{uid\}/swipes/\{productId\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk, \fk & productId \\
+        & direction (left \textbar\ right) \\
+        & type, clientTs \\
+    \end{tabular}};
+  \node[ent] (likes) at (\xb,0 |- row2) {\ename{likes/\{buyerUid\_productId\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk & buyerUid\_productId \\
+    \fk & buyerUid, vendorId \\
+    \fk & shopId, productId \\
+        & type, status, decidedAt \\
+    \end{tabular}};
+  \node[ent] (products) at (\xc,0 |- row2) {\ename{products/\{productId\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk & productId \\
+    \fk & vendorId, shopId \\
+        & title, priceMin, priceMax \\
+        & availability, superOnly \\
+        & geohash, lat, lng \\
+    \fk & claimedBy \\
+    \end{tabular}};
+
+  \path let \p1=(swipes.south), \p2=(likes.south), \p3=(products.south) in
+    coordinate (row3) at (0,{min(\y1,\y2,\y3)-22pt});
+
+  % ---------------- row 3 ----------------
+  \node[ent] (notifs) at (\xa,0 |- row3) {\ename{users/\{uid\}/notifications/\{id\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk & id \\
+    \fk & matchId, productId \\
+        & type, title, body, read \\
+    \end{tabular}};
+  \node[ent] (matches) at (\xb,0 |- row3) {\ename{matches/\{buyerUid\_productId\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk & same id as the like \\
+    \fk & buyerUid, vendorId, productId \\
+        & productAvailability, likeType \\
+        & lastMessageText, unread counts \\
+    \end{tabular}};
+  \node[ent] (reviews) at (\xc,0 |- row3) {\ename{reviews/\{buyerUid\_productId\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk & same id as the match \\
+    \fk & vendorId, productId \\
+        & rating (1--5), body \\
+    \end{tabular}};
+
+  \path let \p1=(notifs.south), \p2=(matches.south), \p3=(reviews.south) in
+    coordinate (row4) at (0,{min(\y1,\y2,\y3)-22pt});
+
+  % ---------------- row 4 ----------------
+  \node[ent] (purchases) at (\xa,0 |- row4) {\ename{purchases/\{autoId\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk & autoId \\
+    \fk & uid \\
+        & kind, qty, amount \\
+        & paymentId (Razorpay) \\
+    \end{tabular}};
+  \node[ent] (messages) at (\xb,0 |- row4) {\ename{matches/\{id\}/messages/\{id\}}
+    \nodepart{two}\begin{tabular}{@{}l@{\hspace{4pt}}l@{}}
+    \pk & id \\
+    \fk & senderUid \\
+        & body, clientTs, createdAt \\
+    \end{tabular}};
+  \node[legend] (legend) at (\xc,0 |- row4) {\textbf{Notation}\\[1pt]
+    \tikz[baseline=-0.6ex]\draw[rel, -{one}] (0,0) -- (0.9,0); exactly one\\
+    \tikz[baseline=-0.6ex]\draw[rel, -{zeroone}] (0,0) -- (0.9,0); zero or one\\
+    \tikz[baseline=-0.6ex]\draw[rel, -{zeromany}] (0,0) -- (0.9,0); zero or many\\
+    \tikz[baseline=-0.6ex]\draw[rel, -{onemany}] (0,0) -- (0.9,0); one or many\\[1pt]
+    \pk\ document id, \fk\ field holding another document's id.};
+
+  % ---------------- relationships ----------------
+  \coordinate (uv) at ($(users.north east)+(0,-0.55)$);
+  \draw[rel, {one}-{zeroone}] (uv) -- (uv -| vendors.west);
+  \coordinate (vs) at ($(vendors.north east)+(0,-0.55)$);
+  \draw[rel, {one}-{onemany}] (vs) -- (vs -| shops.west);
+  \draw[rel, {one}-{zeromany}] (shops.south) -- (products.north);
+  \draw[rel, {one}-{zeromany}] (users.south) -- (swipes.north);
+  % users -> likes through the column gap
+  \coordinate (ul) at ($(users.south east)+(0,0.35)$);
+  \coordinate (lk) at ($(likes.north west)+(0,-0.55)$);
+  \draw[rel, {one}-{zeromany}] (ul) -- ($(ul)!0.5!(ul -| likes.west)$) |- (lk);
+  % products -> likes
+  \coordinate (pl) at ($(products.north west)+(0,-0.55)$);
+  \draw[rel, {one}-{zeromany}] (pl) -- (pl -| likes.east);
+  \draw[rel, {one}-{zeroone}] (likes.south) -- (matches.north);
+  \draw[rel, {one}-{zeromany}] (matches.south) -- (messages.north);
+  \coordinate (mr) at ($(matches.north east)+(0,-0.55)$);
+  \draw[rel, {one}-{zeroone}] (mr) -- (mr -| reviews.west);
+  \coordinate (mn) at ($(matches.north west)+(0,-0.55)$);
+  \draw[rel, {one}-{zeromany}] (mn) -- (mn -| notifs.east);
+  % users -> notifications and purchases along the left edge
+  \coordinate (ut) at ($(users.north west)+(0,-0.55)$);
+  \draw[rel, {one}-] (ut) -- (0.12,0 |- ut) -- (0.12,0 |- purchases.west);
+  \draw[rel, -{zeromany}] (0.12,0 |- notifs.west) -- (notifs.west);
+  \draw[rel, -{zeromany}] (0.12,0 |- purchases.west) -- (purchases.west);
+  \fill[wink] (0.12,0 |- notifs.west) circle (1.1pt);
+\end{tikzpicture}

@@ -1,0 +1,90 @@
+% Activity diagram: from opening the app to a review, with Shopper and Seller
+% partitions. The chat node straddles both lanes because both parties use it.
+\begin{tikzpicture}[wfig,
+    act/.style={draw=wink, rounded corners=5pt, fill=white, align=center,
+      inner sep=2.5pt, minimum height=6mm, text width=34mm, font=\sffamily\scriptsize},
+    side/.style={act, text width=23mm, fill=wsurface},
+    batch/.style={act, fill=wleaf},
+    dec/.style={draw=wink, diamond, aspect=2.4, fill=wsurface, align=center,
+      inner sep=0.6pt, font=\sffamily\tiny},
+    g/.style={font=\sffamily\tiny, text=wink, inner sep=1pt},
+  ]
+  \def\xm{4.5}   % shopper main column
+  \def\xl{1.42}  % shopper left column
+  \def\xr{7.65}  % shopper right column
+  \def\xs{11.6}  % seller main column
+  \def\xt{14.15} % seller side column
+
+  % lanes
+  \fill[wsurface] (0,0.55) rectangle (9.0,1.1);
+  \fill[wsurface] (9.0,0.55) rectangle (15.0,1.1);
+  \draw[wgray] (0,1.1) rectangle (15.0,-16.75);
+  \draw[wgray] (9.0,1.1) -- (9.0,-16.75);
+  \draw[wgray] (0,0.55) -- (15.0,0.55);
+  \node[font=\sffamily\small\bfseries] at (4.5,0.83) {Shopper};
+  \node[font=\sffamily\small\bfseries] at (12.0,0.83) {Seller};
+
+  % shopper: discovery
+  \node[startnode] (s) at (\xm,0.1) {};
+  \node[act] (a1) at (\xm,-0.65) {Pick an area and up to three interests};
+  \node[act] (a2) at (\xm,-1.7) {Fetch products in geohash ranges around the area};
+  \node[dec] (d1) at (\xm,-2.75) {20 or more\\ products?};
+  \node[side] (a3) at (\xr,-2.75) {Widen the radius: 10, 25, then 50~km};
+  \node[act] (a4) at (\xm,-3.8) {Rank interests first, then nearest; show the top card};
+  \node[dec] (d2) at (\xm,-4.85) {swipe\\ direction?};
+  \node[side] (a5) at (\xl,-4.85) {Pass: free; the card never returns};
+  \node[dec] (d3) at (\xm,-5.9) {logged in?};
+  \node[side] (a6) at (\xl,-5.9) {Log-in sheet: email or Google};
+  \node[dec] (d4) at (\xm,-6.95) {swipes\\ left?};
+  \node[side] (a7) at (\xr,-6.95) {Buy swipes through Razorpay (UPI)};
+  \node[batch] (a8) at (\xm,-8.0) {One batch: swipe record, pending like, balance $-1$};
+  \node[dec] (d5) at (\xm,-9.05) {super swipe\\ within 5~s?};
+  \node[batch, text width=23mm] (a9) at (\xl,-9.05) {One batch: like accepted, match created, product claimed};
+
+  % seller: decision
+  \node[act, text width=30mm] (b1) at (\xs,-9.05) {The like appears in the seller's inbox};
+  \node[dec] (d6) at (\xs,-10.1) {accept?};
+  \node[side, text width=13mm] (b2) at (\xt,-10.1) {Like declined};
+  \node[endnode] (e2) at (\xt,-11.0) {};
+  \node[batch, text width=30mm] (b3) at (\xs,-11.15) {Create the match; copy the shop's auto message};
+
+  % both: chat
+  \node[act, text width=38mm, fill=wbluelight] (chat) at (9.0,-12.2) {Chat in real time (messages sub-collection, live listeners)};
+
+  % seller then shopper: availability, alert, review
+  \node[batch, text width=30mm] (b4) at (\xs,-13.3) {Mark stock low or sold out; one batch then updates every match and alert};
+  \node[act] (c2) at (\xm,-14.4) {The stock alert arrives under Alerts};
+  \node[act] (c3) at (\xm,-15.45) {Review the product (1--5 stars)};
+  \node[endnode] (e1) at (\xm,-16.3) {};
+
+  % main flow
+  \draw[flow] (s) -- (a1);
+  \draw[flow] (a1) -- (a2);
+  \draw[flow] (a2) -- (d1);
+  \draw[flow] (d1) -- node[g, right] {[yes]} (a4);
+  \draw[flow] (d1) -- node[g, above] {[no]} (a3);
+  \draw[flow] (a3.north) |- (a2.east);
+  \draw[flow] (a4) -- (d2);
+  \draw[flow] (d2) -- node[g, above] {[left]} (a5);
+  \draw[flow] (a5.north) |- (a4.west);
+  \draw[flow] (d2) -- node[g, right] {[right]} (d3);
+  \draw[flow] (d3) -- node[g, above] {[no]} (a6);
+  \draw[flow] (a6.south) |- (d4.west);
+  \draw[flow] (d3) -- node[g, right] {[yes]} (d4);
+  \draw[flow] (d4) -- node[g, above] {[no]} (a7);
+  \draw[flow] (a7.south) |- (a8.east);
+  \draw[flow] (d4) -- node[g, right] {[yes]} (a8);
+  \draw[flow] (a8) -- (d5);
+  \draw[flow] (d5) -- node[g, above] {[yes]} (a9);
+  \draw[flow] (d5) -- node[g, above] {[no]} (b1);
+  \draw[flow] (a9.south) |- (chat.west);
+  \draw[flow] (b1) -- (d6);
+  \draw[flow] (d6) -- node[g, above] {[no]} (b2);
+  \draw[flow] (b2) -- (e2);
+  \draw[flow] (d6) -- node[g, right] {[yes]} (b3);
+  \draw[flow] (b3.south) |- (chat.east);
+  \draw[flow] (chat.south) |- (b4.west);
+  \draw[flow] (b4.south) |- (c2.east);
+  \draw[flow] (c2) -- (c3);
+  \draw[flow] (c3) -- (e1);
+\end{tikzpicture}
