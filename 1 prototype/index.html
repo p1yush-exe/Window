@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Window - Swipe-Based E-Commerce Prototype</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Google Fonts (Plus Jakarta Sans) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: radial-gradient(circle at 50% 50%, #1e1e2f 0%, #0c0c12 100%);
+    }
+    /* Ensure inputs are always editable and selectable */
+    input, textarea, select {
+      user-select: text !important;
+      -webkit-user-select: text !important;
+      pointer-events: auto !important;
+    }
+    /* Card stack container */
+    .card-deck {
+      position: relative;
+      width: 100%;
+      height: 520px;
+    }
+    .card {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: 28px;
+      overflow: hidden;
+      box-shadow: 0 14px 40px rgba(0,0,0,0.55);
+      transform-origin: 50% 90%;
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    .card:active {
+      cursor: grabbing;
+    }
+    /* Solid modal override ensuring zero transparency bleed */
+    .solid-modal {
+      position: absolute !important;
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      background-color: #0c0c12 !important;
+      z-index: 100 !important;
+    }
+    /* Gradient overlay on product cards */
+    .card-overlay {
+      background: linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 45%, rgba(0,0,0,0) 100%);
+    }
+    /* Glass styling */
+    .glass-pill {
+      background: rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    /* Directional Side Overlays */
+    .like-side-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to left, rgba(16, 185, 129, 0.85) 0%, rgba(16, 185, 129, 0.3) 50%, transparent 100%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: 24px;
+    }
+    .nope-side-overlay {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to right, rgba(244, 63, 94, 0.85) 0%, rgba(244, 63, 94, 0.3) 50%, transparent 100%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      padding-left: 24px;
+    }
+    /* Animated pulsing red notification dot */
+    @keyframes pulse-dot {
+      0% { transform: scale(0.85); opacity: 0.85; }
+      50% { transform: scale(1.35); opacity: 1; }
+      100% { transform: scale(0.85); opacity: 0.85; }
+    }
+    .animate-unread-dot {
+      animation: pulse-dot 1.2s infinite ease-in-out;
+    }
+    /* Typing indicator */
+    .dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      margin-right: 3px;
+      background: #a1a1aa;
+      animation: wave 1.3s linear infinite;
+    }
+    .dot:nth-child(2) { animation-delay: -1.1s; }
+    .dot:nth-child(3) { animation-delay: -0.9s; }
+    @keyframes wave {
+      0%, 60%, 100% { transform: translateY(0); }
+      30% { transform: translateY(-4px); }
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.2);
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 text-white overflow-hidden">
+
+  <!-- Mobile Screen Container -->
+  <div class="relative w-full max-w-[390px] h-[820px] bg-[#0c0c12] rounded-[48px] shadow-[0_25px_60px_rgba(0,0,0,0.85)] border-[8px] border-[#222] flex flex-col overflow-hidden">
+    
+    <!-- Dynamic Island Simulator -->
+    <div class="absolute top-2.5 left-1/2 -translate-x-1/2 w-28 h-6 bg-black rounded-full z-50 flex items-center justify-between px-3">
+      <span class="text-[9px] text-zinc-500 font-bold">Window</span>
+      <div class="w-2 h-2 bg-zinc-800 rounded-full"></div>
+    </div>
+
+    <!-- Notification Toast Dropdown -->
+    <div id="vendor-toast" class="absolute top-12 left-4 right-4 bg-zinc-900 border border-rose-500/50 rounded-2xl p-3 shadow-2xl z-50 transform -translate-y-36 transition-all duration-400 flex items-center space-x-3 cursor-pointer" onclick="openChatFromToast()">
+      <div class="w-10 h-10 rounded-full bg-gradient-to-tr from-rose-500 to-amber-500 flex items-center justify-center text-white font-bold text-sm shadow-md flex-shrink-0" id="toast-avatar">
+        R
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between">
+          <h5 class="text-xs font-bold truncate text-white" id="toast-sender">RetroThreads Co.</h5>
+          <span class="text-[10px] text-rose-400 font-semibold">Just now</span>
+        </div>
+        <p class="text-[11px] text-zinc-300 truncate" id="toast-snippet">Hey Alex! Saw your interest in our Denim Jacket...</p>
+      </div>
+      <div class="w-2.5 h-2.5 rounded-full bg-rose-500 flex-shrink-0 animate-pulse"></div>
+    </div>
+
+    <!-- Clean Top Bar -->
+    <div class="pt-11 px-5 pb-3 flex items-center justify-between z-20 bg-gradient-to-b from-black/80 to-transparent">
+      
+      <!-- Left side: Swipes count & Super swipe count -->
+      <div class="flex items-center space-x-2">
+        <!-- Swipes remaining counter: just a number, no label -->
+        <div class="flex items-center space-x-1 glass-pill px-3 py-1.5 rounded-full text-xs font-bold text-amber-400" title="Swipes Remaining">
+          <i class="fa-solid fa-bolt text-[11px]"></i>
+          <span id="swipe-counter">6</span>
+        </div>
+        
+        <!-- Super swipe counter: Heart + number -->
+        <div class="flex items-center space-x-1 glass-pill px-3 py-1.5 rounded-full text-xs font-bold text-rose-400" title="Super Swipes">
+          <i class="fa-solid fa-heart text-[11px]"></i>
+          <span id="super-swipe-counter">3</span>
+        </div>
+      </div>
+
+      <!-- Selected tag of clothing in center -->
+      <div class="flex items-center glass-pill px-3.5 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider text-rose-300">
+        <span class="w-1.5 h-1.5 rounded-full bg-rose-500 mr-1.5 animate-pulse"></span>
+        Clothing
+      </div>
+
+      <!-- Right side: Pay & Chat buttons -->
+      <div class="flex items-center space-x-2">
+        <!-- Pay Button -->
+        <button onclick="openPaymentModal()" class="flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 px-3 py-1.5 rounded-full text-xs font-bold text-white shadow-md transition">
+          <i class="fa-solid fa-shield-halved text-[10px]"></i>
+          <span>Pay</span>
+        </button>
+
+        <!-- Chat Button with Red Notification Dot -->
+        <button onclick="openInboxModal()" class="relative w-8 h-8 rounded-full glass-pill hover:bg-white/20 active:scale-95 flex items-center justify-center text-zinc-200 transition">
+          <i class="fa-solid fa-message text-xs"></i>
+          <span id="chat-badge-dot" class="hidden absolute -top-0.5 -right-0.5 w-3.5 h-3.5 bg-rose-500 rounded-full border-2 border-[#0c0c12] animate-unread-dot"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Active Swiping Area -->
+    <div class="flex-1 px-4 flex flex-col justify-center relative">
+      
+      <!-- Card Deck Container -->
+      <div id="deck" class="card-deck">
+        <!-- Cards dynamically injected -->
+      </div>
+
+      <!-- End of deck state -->
+      <div id="no-cards" class="hidden absolute inset-4 rounded-3xl bg-zinc-950 border border-zinc-800 flex flex-col items-center justify-center p-6 text-center space-y-4 z-0">
+        <div class="w-16 h-16 rounded-full bg-zinc-900 border border-zinc-700 flex items-center justify-center text-zinc-500 text-2xl">
+          <i class="fa-solid fa-box-open"></i>
+        </div>
+        <div>
+          <h4 class="text-lg font-bold text-white">All Caught Up!</h4>
+          <p class="text-xs text-zinc-400 mt-1 max-w-[220px]">You've reviewed all 6 featured clothing items. Reset the feed to test again or check your vendor chats.</p>
+        </div>
+        <div class="flex space-x-3 pt-2">
+          <button onclick="resetPrototype()" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 active:scale-95 text-white text-xs font-bold rounded-xl transition">
+            Reset Deck
+          </button>
+          <button onclick="openInboxModal()" class="px-5 py-2.5 bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-zinc-200 text-xs font-bold rounded-xl transition">
+            View Chats
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Clean Bottom Swipe Controls -->
+    <div class="px-8 pb-8 pt-3 flex items-center justify-between z-10 bg-gradient-to-t from-[#0c0c12] to-transparent">
+      <!-- Pass / Dislike Button -->
+      <button onclick="swipeLeft()" class="w-14 h-14 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-rose-500 shadow-xl active:scale-90 transition">
+        <i class="fa-solid fa-xmark text-xl"></i>
+      </button>
+
+      <!-- Super Swipe Button -->
+      <button onclick="superSwipe()" class="w-16 h-16 rounded-full bg-gradient-to-br from-rose-500 to-amber-500 flex flex-col items-center justify-center text-white shadow-2xl active:scale-90 transition relative">
+        <div class="absolute -top-1 -right-1 bg-white text-rose-600 text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center border-2 border-[#0c0c12]">
+          ★
+        </div>
+        <i class="fa-solid fa-bolt text-xl mt-0.5"></i>
+      </button>
+
+      <!-- Like Button -->
+      <button onclick="swipeRight()" class="w-14 h-14 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-emerald-400 shadow-xl active:scale-90 transition">
+        <i class="fa-solid fa-heart text-xl"></i>
+      </button>
+    </div>
+
+    <!-- ==================== SOLID MODAL: INBOX & CHAT ==================== -->
+    <div id="inbox-modal" class="hidden solid-modal flex flex-col justify-between">
+      
+      <!-- View 1: Inbox Conversations List -->
+      <div id="inbox-list-view" class="h-full flex flex-col justify-between">
+        <!-- Inbox Top Header with Back Arrow -->
+        <div class="pt-12 px-5 pb-4 border-b border-zinc-800/80 bg-[#0c0c12] flex items-center justify-between">
+          <div class="flex items-center space-x-3">
+            <button onclick="closeInboxModal()" class="flex items-center space-x-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-3 py-1.5 rounded-full text-xs font-bold transition">
+              <i class="fa-solid fa-arrow-left"></i>
+              <span>Back</span>
+            </button>
+            <h3 class="text-base font-bold text-white">Vendor Inquiries</h3>
+          </div>
+          <span class="text-[11px] text-zinc-400">Direct Messages</span>
+        </div>
+
+        <!-- Conversations Stream -->
+        <div class="flex-1 p-4 overflow-y-auto space-y-2.5 custom-scroll bg-[#0c0c12]" id="conversations-container">
+          <!-- Dynamically populated list -->
+        </div>
+      </div>
+
+      <!-- View 2: Active Direct Conversation with Seller -->
+      <div id="active-chat-view" class="hidden h-full flex flex-col justify-between bg-[#0c0c12]">
+        
+        <!-- Active Chat Header with Back to Inbox & Direct Exit -->
+        <div class="pt-12 px-4 pb-3 border-b border-zinc-800 bg-[#0c0c12] flex items-center justify-between">
+          <div class="flex items-center space-x-2.5">
+            <button onclick="backToInboxList()" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2.5 py-1.5 rounded-full text-xs font-bold transition flex items-center space-x-1">
+              <i class="fa-solid fa-arrow-left text-[11px]"></i>
+              <span>Inbox</span>
+            </button>
+            <div class="w-8 h-8 rounded-full bg-rose-600 flex items-center justify-center text-xs font-bold text-white uppercase flex-shrink-0" id="chat-active-avatar">
+              R
+            </div>
+            <div>
+              <h5 class="text-xs font-bold text-white" id="chat-active-seller">RetroThreads Co.</h5>
+              <p class="text-[10px] text-zinc-400 truncate max-w-[130px]" id="chat-active-product">Vintage Denim Jacket</p>
+            </div>
+          </div>
+          
+          <div class="flex items-center space-x-2">
+            <button onclick="openPaymentForActiveChat()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-full flex items-center space-x-1 shadow">
+              <i class="fa-solid fa-lock text-[9px]"></i>
+              <span id="chat-active-price">$89.00</span>
+            </button>
+            <button onclick="closeInboxModal()" class="w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white flex items-center justify-center text-xs">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Chat History Messages -->
+        <div class="flex-1 p-4 overflow-y-auto space-y-3 text-xs flex flex-col custom-scroll bg-[#0c0c12]" id="chat-messages-container">
+          <!-- Messages injected dynamically -->
+        </div>
+
+        <!-- Quick reply suggestion pills -->
+        <div class="px-3 py-1.5 bg-zinc-950/80 border-t border-zinc-900 flex items-center space-x-2 overflow-x-auto custom-scroll">
+          <button onclick="sendQuickMessage('Is size M in stock?')" class="flex-shrink-0 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-[10px] font-semibold px-2.5 py-1 rounded-full transition">
+            Is size M in stock?
+          </button>
+          <button onclick="sendQuickMessage('Can you hold this for me?')" class="flex-shrink-0 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-[10px] font-semibold px-2.5 py-1 rounded-full transition">
+            Can you hold this?
+          </button>
+          <button onclick="sendQuickMessage('Ready to order via Window Pay!')" class="flex-shrink-0 bg-emerald-950/60 hover:bg-emerald-900/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold px-2.5 py-1 rounded-full transition">
+            Ready to order!
+          </button>
+        </div>
+
+        <!-- Chat Input Form -->
+        <form onsubmit="handleSendChatMessage(event)" class="p-3 bg-zinc-950 border-t border-zinc-800 flex items-center space-x-2">
+          <input id="active-chat-input" type="text" placeholder="Type message to seller..." autocomplete="off" class="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs outline-none text-zinc-200 placeholder-zinc-500 focus:border-rose-500 transition">
+          <button type="submit" class="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center hover:bg-rose-500 active:scale-95 transition flex-shrink-0">
+            <i class="fa-solid fa-paper-plane text-xs"></i>
+          </button>
+        </form>
+      </div>
+
+    </div>
+
+    <!-- ==================== SOLID MODAL: IN-APP ESCROW PAYMENT ==================== -->
+    <div id="payment-modal" class="hidden solid-modal flex flex-col justify-between">
+      
+      <!-- Payment Top Header with Back Arrow -->
+      <div class="pt-12 px-5 pb-3 border-b border-zinc-800 bg-[#0c0c12] flex items-center justify-between">
+        <div class="flex items-center space-x-3">
+          <button onclick="closePaymentModal()" class="flex items-center space-x-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-3 py-1.5 rounded-full text-xs font-bold transition">
+            <i class="fa-solid fa-arrow-left"></i>
+            <span>Back</span>
+          </button>
+          <div>
+            <h3 class="text-base font-bold text-white">Window In-App Pay</h3>
+          </div>
+        </div>
+        <div class="w-7 h-7 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs">
+          <i class="fa-solid fa-lock"></i>
+        </div>
+      </div>
+
+      <!-- Payment Steps Content -->
+      <div class="flex-1 p-5 overflow-y-auto space-y-4 custom-scroll bg-[#0c0c12]" id="payment-step-content">
+        
+        <!-- Safety Alert -->
+        <div class="p-3 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 flex items-start space-x-2.5">
+          <i class="fa-solid fa-shield-halved text-emerald-400 text-sm mt-0.5"></i>
+          <p class="text-[11px] text-emerald-200 leading-relaxed">
+            <strong>Escrow Protection:</strong> Funds are locked securely in Window Escrow and only released to the seller after you receive and inspect your clothing item.
+          </p>
+        </div>
+
+        <!-- Select Product -->
+        <div class="space-y-1.5">
+          <label class="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Item to Purchase</label>
+          <select id="pay-product-select" onchange="updatePaymentSummary()" class="w-full bg-zinc-900 border border-zinc-800 rounded-xl p-3 text-xs text-zinc-200 outline-none focus:border-emerald-500 transition">
+            <!-- Populated dynamically -->
+          </select>
+        </div>
+
+        <!-- Pricing Summary Card -->
+        <div class="bg-zinc-900 rounded-2xl p-4 border border-zinc-800 space-y-2 text-xs">
+          <div class="flex justify-between text-zinc-400">
+            <span>Vendor Listed Price:</span>
+            <span class="text-white font-semibold" id="pay-item-price">$89.00</span>
+          </div>
+          <div class="flex justify-between text-zinc-400">
+            <span>Escrow Protection Fee:</span>
+            <span class="text-emerald-400 font-semibold">$0.00 (Free)</span>
+          </div>
+          <div class="border-t border-zinc-800 pt-2 flex justify-between text-sm font-bold text-white">
+            <span>Total Payable:</span>
+            <span class="text-emerald-400 text-base" id="pay-total-price">$89.00</span>
+          </div>
+        </div>
+
+        <!-- Payment Method Options -->
+        <div class="space-y-2">
+          <label class="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Payment Method</label>
+          <div class="space-y-2">
+            <label class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/50 cursor-pointer transition">
+              <div class="flex items-center space-x-3">
+                <input type="radio" name="pay-method" checked class="accent-emerald-500">
+                <i class="fa-brands fa-apple text-base"></i>
+                <span class="text-xs font-semibold">Apple Pay / Google Pay</span>
+              </div>
+              <span class="text-[10px] text-emerald-400 font-bold">Instant</span>
+            </label>
+
+            <label class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/50 cursor-pointer transition">
+              <div class="flex items-center space-x-3">
+                <input type="radio" name="pay-method" class="accent-emerald-500">
+                <i class="fa-solid fa-credit-card text-xs text-amber-400"></i>
+                <span class="text-xs font-semibold">Credit Card (•••• 4242)</span>
+              </div>
+              <span class="text-[10px] text-zinc-500">Visa</span>
+            </label>
+
+            <label class="flex items-center justify-between p-3 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500/50 cursor-pointer transition">
+              <div class="flex items-center space-x-3">
+                <input type="radio" name="pay-method" class="accent-emerald-500">
+                <i class="fa-solid fa-wallet text-xs text-rose-400"></i>
+                <span class="text-xs font-semibold">Window Wallet Balance</span>
+              </div>
+              <span class="text-[10px] text-emerald-400 font-bold">$250.00</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Account Tag -->
+        <div class="p-3 bg-zinc-900/60 rounded-xl border border-zinc-800 text-[11px] text-zinc-400 flex items-center justify-between">
+          <span>Buyer:</span>
+          <span class="text-zinc-200 font-medium">Alex Chen (alex@example.com)</span>
+        </div>
+
+      </div>
+
+      <!-- Confirmation Screen -->
+      <div id="payment-success-content" class="hidden flex-1 p-6 flex flex-col items-center justify-center text-center space-y-4 bg-[#0c0c12]">
+        <div class="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-emerald-400 text-2xl shadow-lg animate-bounce">
+          <i class="fa-solid fa-check"></i>
+        </div>
+        <div>
+          <h3 class="text-xl font-bold text-white">Payment Authorized!</h3>
+          <p class="text-xs text-zinc-400 mt-1 max-w-[240px]">Funds are securely locked in Window Escrow. The seller has been notified to package and dispatch your order.</p>
+        </div>
+        <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 w-full text-xs text-left space-y-2">
+          <div class="flex justify-between text-zinc-400">
+            <span>Escrow Order ID:</span>
+            <span class="font-mono text-zinc-200" id="receipt-order-id">#WIN-83921</span>
+          </div>
+          <div class="flex justify-between text-zinc-400">
+            <span>Item:</span>
+            <span class="text-zinc-200 font-semibold truncate max-w-[160px]" id="receipt-item-name">Vintage Denim Jacket</span>
+          </div>
+          <div class="flex justify-between text-zinc-400">
+            <span>Amount Protected:</span>
+            <span class="text-emerald-400 font-bold" id="receipt-amount">$89.00</span>
+          </div>
+        </div>
+        <button onclick="closePaymentModal()" class="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 py-3 rounded-xl text-xs font-bold transition">
+          Return to Feed
+        </button>
+      </div>
+
+      <!-- Authorize Button Footer -->
+      <div class="p-4 bg-zinc-950 border-t border-zinc-800" id="payment-footer-btn">
+        <button onclick="processInAppPayment()" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-98 text-white py-3.5 rounded-xl text-xs font-bold transition shadow-lg flex items-center justify-center space-x-2">
+          <i class="fa-solid fa-lock text-xs"></i>
+          <span id="pay-button-label">Authorize Escrow Payment ($89.00)</span>
+        </button>
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- APPLICATION LOGIC -->
+  <script>
+    const sampleProducts = [
+      {
+        id: 'prod-1',
+        title: 'Vintage Heavy Denim Jacket',
+        price: 89.00,
+        priceFormatted: '$89.00',
+        seller: 'RetroThreads Co.',
+        avatar: 'R',
+        badge: 'Rare Find',
+        badgeColor: 'bg-amber-500 text-black',
+        image: 'images/1_cloth.jpg',
+        shopUrl: 'https://example.com/shop/retrothreads',
+        locationUrl: 'https://maps.google.com/?q=RetroThreads+New+York',
+        locationName: 'SoHo, NY',
+        autoReply: "Hey Alex! Thanks for liking our Vintage Denim Jacket. It's in pristine vintage condition. We have size M and L ready to ship via Window Escrow!"
+      },
+      {
+        id: 'prod-2',
+        title: 'Oversized Merino Wool Trench',
+        price: 145.00,
+        priceFormatted: '$145.00',
+        seller: 'Urban Atelier',
+        avatar: 'U',
+        badge: 'Trending',
+        badgeColor: 'bg-rose-600 text-white',
+        image: 'images/2_cloth.jpg',
+        shopUrl: 'https://example.com/shop/urbanatelier',
+        locationUrl: 'https://maps.google.com/?q=Urban+Atelier+Chicago',
+        locationName: 'Chicago, IL',
+        autoReply: "Hi Alex! Urban Atelier here. The wool trench includes complimentary insured shipping. Would you like size S or M reserved?"
+      },
+      {
+        id: 'prod-3',
+        title: 'Minimalist Linen Studio Shirt',
+        price: 54.00,
+        priceFormatted: '$54.00',
+        seller: 'EcoWeave Studio',
+        avatar: 'E',
+        badge: 'In Stock',
+        badgeColor: 'bg-emerald-600 text-white',
+        image: 'images/3_cloth.jpg',
+        shopUrl: 'https://example.com/shop/ecoweave',
+        locationUrl: 'https://maps.google.com/?q=EcoWeave+Studio+San+Francisco',
+        locationName: 'San Francisco, CA',
+        autoReply: "Hello Alex! EcoWeave here. Our linen is 100% organic European flax. We can ship this today via Window In-App Pay."
+      },
+      {
+        id: 'prod-4',
+        title: 'Raw Hem Washed Denim Overshirt',
+        price: 68.00,
+        priceFormatted: '$68.00',
+        seller: 'Indigo Craft Studio',
+        avatar: 'I',
+        badge: 'Handmade',
+        badgeColor: 'bg-blue-600 text-white',
+        image: 'images/1_cloth.jpg',
+        shopUrl: 'https://example.com/shop/indigocraft',
+        locationUrl: 'https://maps.google.com/?q=Indigo+Craft+Austin',
+        locationName: 'Austin, TX',
+        autoReply: "Hey Alex! This denim overshirt is custom hand-washed. Let me know if you need specific chest measurements before ordering!"
+      },
+      {
+        id: 'prod-5',
+        title: 'Tailored Double-Breasted Overcoat',
+        price: 179.00,
+        priceFormatted: '$179.00',
+        seller: 'Maison & Sartorial',
+        avatar: 'M',
+        badge: 'Limited Run',
+        badgeColor: 'bg-purple-600 text-white',
+        image: 'images/2_cloth.jpg',
+        shopUrl: 'https://example.com/shop/maison',
+        locationUrl: 'https://maps.google.com/?q=Maison+Sartorial+Boston',
+        locationName: 'Boston, MA',
+        autoReply: "Greetings Alex! This piece was tailored in small batches. We have only 1 unit left in Medium!"
+      },
+      {
+        id: 'prod-6',
+        title: 'Relaxed Fit Camp-Collar Linen Top',
+        price: 62.00,
+        priceFormatted: '$62.00',
+        seller: 'Solstice Apparel',
+        avatar: 'S',
+        badge: 'Eco Friendly',
+        badgeColor: 'bg-teal-600 text-white',
+        image: 'images/3_cloth.jpg',
+        shopUrl: 'https://example.com/shop/solstice',
+        locationUrl: 'https://maps.google.com/?q=Solstice+Apparel+Venice',
+        locationName: 'Venice Beach, CA',
+        autoReply: "Hey Alex! Perfect choice for warm weather. Ready to dispatch within 24h via Window Escrow Pay!"
+      }
+    ];
+
+    let swipesRemaining = 6;
+    let superSwipes = 3;
+    let currentCardIndex = 0;
+    let conversations = [];
+    let activeChatSellerId = null;
+
+    const deck = document.getElementById('deck');
+    const noCardsIndicator = document.getElementById('no-cards');
+    const swipeCounterEl = document.getElementById('swipe-counter');
+    const superSwipeCounterEl = document.getElementById('super-swipe-counter');
+    const chatBadgeDot = document.getElementById('chat-badge-dot');
+
+    let activeCard = null;
+    let isDragging = false;
+    let startX = 0, startY = 0, currentX = 0, currentY = 0;
+
+    function init() {
+      renderDeck();
+      updateCounters();
+      setupActiveCard();
+      populatePaymentSelect();
+    }
+
+    function renderDeck() {
+      deck.innerHTML = '';
+      sampleProducts.forEach((prod, index) => {
+        const cardEl = document.createElement('div');
+        cardEl.id = prod.id;
+        cardEl.className = 'card bg-zinc-900';
+        
+        const diff = index - currentCardIndex;
+        if (diff < 0) {
+          cardEl.style.display = 'none';
+        } else if (diff === 0) {
+          cardEl.style.transform = 'scale(1) translateY(0)';
+          cardEl.style.zIndex = '30';
+          cardEl.style.opacity = '1';
+        } else if (diff === 1) {
+          cardEl.style.transform = 'scale(0.96) translateY(10px)';
+          cardEl.style.zIndex = '20';
+          cardEl.style.opacity = '0.85';
+        } else {
+          cardEl.style.transform = 'scale(0.92) translateY(20px)';
+          cardEl.style.zIndex = '10';
+          cardEl.style.opacity = '0.6';
+        }
+
+        cardEl.innerHTML = `
+          <!-- RIGHT SWIPE (LIKE) GREEN OVERLAY -->
+          <div class="like-side-overlay">
+            <div class="border-4 border-emerald-400 bg-emerald-950/90 text-emerald-400 font-extrabold text-3xl uppercase px-5 py-2 rounded-2xl rotate-[-12deg] tracking-widest shadow-[0_0_25px_rgba(16,185,129,0.9)]">
+              LIKE
+            </div>
+          </div>
+
+          <!-- LEFT SWIPE (NOPE) RED OVERLAY -->
+          <div class="nope-side-overlay">
+            <div class="border-4 border-rose-400 bg-rose-950/90 text-rose-400 font-extrabold text-3xl uppercase px-5 py-2 rounded-2xl rotate-[12deg] tracking-widest shadow-[0_0_25px_rgba(244,63,94,0.9)]">
+              NOPE
+            </div>
+          </div>
+
+          <img src="${prod.image}" alt="${prod.title}" class="w-full h-full object-cover pointer-events-none">
+          
+          <div class="card-overlay absolute inset-0 flex flex-col justify-between p-5">
+            <!-- Top Badges: Category & Price -->
+            <div class="flex items-center justify-between">
+              <span class="${prod.badgeColor} text-[10px] font-extrabold uppercase px-3 py-1 rounded-full tracking-wider shadow">
+                ${prod.badge}
+              </span>
+              <span class="bg-black/85 border border-emerald-500/50 text-emerald-400 text-sm font-extrabold px-3 py-1 rounded-full shadow flex items-center">
+                <i class="fa-solid fa-tag text-[10px] text-emerald-400 mr-1.5"></i>
+                ${prod.priceFormatted}
+              </span>
+            </div>
+
+            <!-- Bottom Info & Links -->
+            <div class="space-y-3">
+              <div>
+                <h3 class="text-xl font-bold tracking-tight text-white leading-snug">${prod.title}</h3>
+                
+                <div class="flex items-center justify-between text-zinc-300 text-xs mt-1.5">
+                  <span class="flex items-center font-medium">
+                    <i class="fa-solid fa-store text-[11px] mr-1.5 text-rose-400"></i>
+                    ${prod.seller}
+                  </span>
+                  <span class="text-[11px] text-zinc-400 flex items-center">
+                    <i class="fa-solid fa-location-dot text-[10px] mr-1 text-zinc-500"></i>
+                    ${prod.locationName}
+                  </span>
+                </div>
+              </div>
+              
+              <!-- Clean minimal links -->
+              <div class="flex space-x-2.5 pt-1">
+                <a href="${prod.shopUrl}" target="_blank" class="clickable flex-1 bg-white hover:bg-zinc-200 text-black py-2.5 px-3 rounded-xl text-center text-xs font-bold transition flex items-center justify-center space-x-1.5 shadow">
+                  <i class="fa-solid fa-bag-shopping text-xs"></i>
+                  <span>Shop</span>
+                </a>
+                <a href="${prod.locationUrl}" target="_blank" class="clickable bg-white/15 hover:bg-white/25 text-white px-4 py-2.5 rounded-xl text-center text-xs font-bold transition flex items-center justify-center space-x-1 shadow" title="Location on map">
+                  <i class="fa-solid fa-location-dot text-rose-400 text-xs"></i>
+                  <span>Map</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        `;
+        deck.appendChild(cardEl);
+      });
+    }
+
+    function updateCounters() {
+      swipeCounterEl.innerText = swipesRemaining;
+      superSwipeCounterEl.innerText = superSwipes;
+    }
+
+    function setupActiveCard() {
+      if (currentCardIndex >= sampleProducts.length) {
+        activeCard = null;
+        noCardsIndicator.classList.remove('hidden');
+        return;
+      }
+      noCardsIndicator.classList.add('hidden');
+      const prod = sampleProducts[currentCardIndex];
+      activeCard = document.getElementById(prod.id);
+      if (!activeCard) return;
+
+      activeCard.addEventListener('mousedown', dragStart);
+      activeCard.addEventListener('touchstart', dragStart, { passive: true });
+    }
+
+    function dragStart(e) {
+      if (e.target.closest('.clickable') || e.target.closest('a') || e.target.closest('button') || e.target.closest('input')) {
+        return;
+      }
+      isDragging = true;
+      startX = e.type === 'touchstart' ? e.touches[0].clientX : e.clientX;
+      startY = e.type === 'touchstart' ? e.touches[0].clientY : e.clientY;
+      
+      activeCard.style.transition = 'none';
+      
+      document.addEventListener('mousemove', dragMove);
+      document.addEventListener('touchmove', dragMove, { passive: false });
+      document.addEventListener('mouseup', dragEnd);
+      document.addEventListener('touchend', dragEnd);
+    }
+
+    function dragMove(e) {
+      if (!isDragging || !activeCard) return;
+      
+      currentX = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX;
+      currentY = e.type === 'touchmove' ? e.touches[0].clientY : e.clientY;
+      
+      const deltaX = currentX - startX;
+      const deltaY = currentY - startY;
+      
+      const rotation = deltaX * 0.08; 
+      activeCard.style.transform = `translate(${deltaX}px, ${deltaY}px) rotate(${rotation}deg)`;
+      
+      const likeOverlay = activeCard.querySelector('.like-side-overlay');
+      const nopeOverlay = activeCard.querySelector('.nope-side-overlay');
+      const swipeThreshold = 90;
+      const ratio = Math.min(Math.abs(deltaX) / swipeThreshold, 1);
+      
+      if (deltaX > 0) {
+        if (likeOverlay) likeOverlay.style.opacity = ratio;
+        if (nopeOverlay) nopeOverlay.style.opacity = 0;
+      } else {
+        if (nopeOverlay) nopeOverlay.style.opacity = ratio;
+        if (likeOverlay) likeOverlay.style.opacity = 0;
+      }
+      
+      if (e.cancelable) e.preventDefault();
+    }
+
+    function dragEnd() {
+      if (!isDragging || !activeCard) return;
+      isDragging = false;
+      
+      const deltaX = currentX - startX;
+      const swipeThreshold = 80;
+      
+      document.removeEventListener('mousemove', dragMove);
+      document.removeEventListener('touchmove', dragMove);
+      document.removeEventListener('mouseup', dragEnd);
+      document.removeEventListener('touchend', dragEnd);
+      
+      if (deltaX > swipeThreshold) {
+        animateCardOut('right');
+      } else if (deltaX < -swipeThreshold) {
+        animateCardOut('left');
+      } else {
+        // Reset card to center smoothly
+        activeCard.style.transition = 'transform 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+        activeCard.style.transform = 'translate(0px, 0px) rotate(0deg)';
+        
+        const likeOverlay = activeCard.querySelector('.like-side-overlay');
+        const nopeOverlay = activeCard.querySelector('.nope-side-overlay');
+        if (likeOverlay) likeOverlay.style.opacity = 0;
+        if (nopeOverlay) nopeOverlay.style.opacity = 0;
+      }
+    }
+
+    function animateCardOut(direction) {
+      if (!activeCard) return;
+      
+      activeCard.style.transition = 'transform 0.35s ease-out, opacity 0.35s ease-out';
+      
+      const likeOverlay = activeCard.querySelector('.like-side-overlay');
+      const nopeOverlay = activeCard.querySelector('.nope-side-overlay');
+      
+      if (direction === 'right') {
+        if (likeOverlay) likeOverlay.style.opacity = 1;
+        if (nopeOverlay) nopeOverlay.style.opacity = 0;
+        activeCard.style.transform = 'translate(450px, 20px) rotate(30deg)';
+        activeCard.style.opacity = '0';
+        handleSwipeRight();
+      } else if (direction === 'left') {
+        if (nopeOverlay) nopeOverlay.style.opacity = 1;
+        if (likeOverlay) likeOverlay.style.opacity = 0;
+        activeCard.style.transform = 'translate(-450px, 20px) rotate(-30deg)';
+        activeCard.style.opacity = '0';
+        handleSwipeLeft();
+      } else if (direction === 'super') {
+        if (likeOverlay) {
+          likeOverlay.style.opacity = 1;
+          const badge = likeOverlay.querySelector('div');
+          if (badge) {
+            badge.innerText = 'SUPER SWIPE';
+            badge.style.borderColor = '#fbbf24';
+            badge.style.color = '#fbbf24';
+          }
+        }
+        activeCard.style.transform = 'translate(0px, -600px) rotate(0deg) scale(0.7)';
+        activeCard.style.opacity = '0';
+        handleSuperSwipe();
+      }
+    }
+
+    function swipeLeft() {
+      if (!activeCard) return;
+      animateCardOut('left');
+    }
+
+    function swipeRight() {
+      if (!activeCard) return;
+      animateCardOut('right');
+    }
+
+    function superSwipe() {
+      if (!activeCard) return;
+      animateCardOut('super');
+    }
+
+    function handleSwipeLeft() {
+      decrementSwipes();
+      nextCard();
+    }
+
+    function handleSuperSwipe() {
+      if (superSwipes > 0) {
+        superSwipes--;
+        updateCounters();
+      }
+      handleSwipeRight();
+    }
+
+    function decrementSwipes() {
+      if (swipesRemaining > 0) {
+        swipesRemaining--;
+        updateCounters();
+      }
+    }
+
+    function handleSwipeRight() {
+      decrementSwipes();
+      const likedProduct = sampleProducts[currentCardIndex];
+      
+      // Advance to next card smoothly
+      nextCard();
+
+      // Vendor automatic reply after 2 seconds
+      setTimeout(() => {
+        triggerVendorReply(likedProduct);
+      }, 2000);
+    }
+
+    function nextCard() {
+      currentCardIndex++;
+      
+      sampleProducts.forEach((prod, index) => {
+        const el = document.getElementById(prod.id);
+        if (!el) return;
+        const diff = index - currentCardIndex;
+        if (diff < 0) {
+          el.style.display = 'none';
+        } else if (diff === 0) {
+          el.style.transform = 'scale(1) translateY(0)';
+          el.style.zIndex = '30';
+          el.style.opacity = '1';
+          el.style.transition = 'transform 0.3s ease, opacity 0.3s ease';
+        } else if (diff === 1) {
+          el.style.transform = 'scale(0.96) translateY(10px)';
+          el.style.zIndex = '20';
+          el.style.opacity = '0.85';
+          el.style.transition = 'transform 0.3s ease, opacity 0.3s ease';
+        } else {
+          el.style.transform = 'scale(0.92) translateY(20px)';
+          el.style.zIndex = '10';
+          el.style.opacity = '0.6';
+          el.style.transition = 'transform 0.3s ease, opacity 0.3s ease';
+        }
+      });
+
+      setupActiveCard();
+    }
+
+    function triggerVendorReply(product) {
+      let conv = conversations.find(c => c.product.id === product.id);
+      if (!conv) {
+        conv = {
+          product: product,
+          unread: true,
+          messages: [
+            {
+              sender: 'vendor',
+              text: product.autoReply,
+              time: 'Just now'
+            }
+          ]
+        };
+        conversations.unshift(conv);
+      } else {
+        conv.unread = true;
+      }
+
+      updateChatBadge();
+      showVendorToast(product, product.autoReply);
+    }
+
+    function updateChatBadge() {
+      const hasUnread = conversations.some(c => c.unread);
+      if (hasUnread) {
+        chatBadgeDot.classList.remove('hidden');
+      } else {
+        chatBadgeDot.classList.add('hidden');
+      }
+    }
+
+    function showVendorToast(product, message) {
+      const toast = document.getElementById('vendor-toast');
+      document.getElementById('toast-avatar').innerText = product.avatar;
+      document.getElementById('toast-sender').innerText = product.seller;
+      document.getElementById('toast-snippet').innerText = message;
+      
+      toast.dataset.productId = product.id;
+      toast.classList.remove('-translate-y-36');
+      toast.classList.add('translate-y-0');
+
+      setTimeout(() => {
+        toast.classList.remove('translate-y-0');
+        toast.classList.add('-translate-y-36');
+      }, 4500);
+    }
+
+    function openChatFromToast() {
+      const toast = document.getElementById('vendor-toast');
+      const prodId = toast.dataset.productId;
+      toast.classList.remove('translate-y-0');
+      toast.classList.add('-translate-y-36');
+      
+      openInboxModal();
+      if (prodId) {
+        openChatView(prodId);
+      }
+    }
+
+    // ==================== INBOX / CHAT HANDLERS ====================
+    function openInboxModal() {
+      renderInboxList();
+      document.getElementById('inbox-list-view').classList.remove('hidden');
+      document.getElementById('active-chat-view').classList.add('hidden');
+      document.getElementById('inbox-modal').classList.remove('hidden');
+    }
+
+    function closeInboxModal() {
+      document.getElementById('inbox-modal').classList.add('hidden');
+      updateChatBadge();
+    }
+
+    function renderInboxList() {
+      const container = document.getElementById('conversations-container');
+      if (conversations.length === 0) {
+        container.innerHTML = `
+          <div class="py-20 text-center text-zinc-500 space-y-3">
+            <i class="fa-solid fa-comments text-3xl text-zinc-600"></i>
+            <p class="text-xs">No vendor conversations yet.<br>Swipe right on clothing items to connect!</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = conversations.map(conv => {
+        const lastMsg = conv.messages[conv.messages.length - 1];
+        return `
+          <div onclick="openChatView('${conv.product.id}')" class="p-3.5 rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 border ${conv.unread ? 'border-rose-500/50 bg-rose-950/20' : 'border-zinc-800'} flex items-center justify-between cursor-pointer transition">
+            <div class="flex items-center space-x-3 min-w-0">
+              <div class="w-10 h-10 rounded-full bg-rose-600 flex items-center justify-center text-white font-bold text-xs uppercase flex-shrink-0 relative">
+                ${conv.product.avatar}
+                ${conv.unread ? '<span class="absolute top-0 right-0 w-2.5 h-2.5 bg-rose-400 rounded-full border-2 border-zinc-900"></span>' : ''}
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center space-x-2">
+                  <h4 class="text-xs font-bold text-white truncate">${conv.product.seller}</h4>
+                  <span class="text-[10px] text-emerald-400 font-extrabold">${conv.product.priceFormatted}</span>
+                </div>
+                <p class="text-[11px] text-zinc-400 truncate">${lastMsg ? lastMsg.text : 'Connected'}</p>
+              </div>
+            </div>
+            <div class="text-right flex-shrink-0 ml-2">
+              <span class="text-[9px] text-zinc-500">${lastMsg ? lastMsg.time : ''}</span>
+              <div class="text-zinc-500 text-xs mt-0.5">
+                <i class="fa-solid fa-chevron-right text-[10px]"></i>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openChatView(productId) {
+      activeChatSellerId = productId;
+      const conv = conversations.find(c => c.product.id === productId);
+      if (!conv) return;
+
+      conv.unread = false;
+      updateChatBadge();
+
+      document.getElementById('chat-active-avatar').innerText = conv.product.avatar;
+      document.getElementById('chat-active-seller').innerText = conv.product.seller;
+      document.getElementById('chat-active-product').innerText = conv.product.title;
+      document.getElementById('chat-active-price').innerText = conv.product.priceFormatted;
+
+      renderChatMessages(conv);
+
+      document.getElementById('inbox-list-view').classList.add('hidden');
+      document.getElementById('active-chat-view').classList.remove('hidden');
+
+      // Ensure input is ready and focused
+      const input = document.getElementById('active-chat-input');
+      if (input) {
+        input.disabled = false;
+        input.value = '';
+        setTimeout(() => input.focus(), 150);
+      }
+    }
+
+    function renderChatMessages(conv) {
+      const msgContainer = document.getElementById('chat-messages-container');
+      msgContainer.innerHTML = conv.messages.map(m => {
+        if (m.sender === 'user') {
+          return `
+            <div class="flex flex-col space-y-1 items-end max-w-[85%] self-end">
+              <div class="bg-rose-600 text-white rounded-2xl rounded-tr-none p-3 shadow">
+                ${escapeHTML(m.text)}
+              </div>
+              <span class="text-[9px] text-zinc-500 pr-1">${m.time}</span>
+            </div>
+          `;
+        } else {
+          return `
+            <div class="flex flex-col space-y-1 items-start max-w-[85%]">
+              <div class="bg-zinc-800 text-zinc-100 rounded-2xl rounded-tl-none p-3 shadow">
+                ${escapeHTML(m.text)}
+              </div>
+              <span class="text-[9px] text-zinc-500 pl-1">${m.time}</span>
+            </div>
+          `;
+        }
+      }).join('');
+
+      msgContainer.scrollTop = msgContainer.scrollHeight;
+    }
+
+    function backToInboxList() {
+      activeChatSellerId = null;
+      renderInboxList();
+      document.getElementById('active-chat-view').classList.add('hidden');
+      document.getElementById('inbox-list-view').classList.remove('hidden');
+    }
+
+    function sendQuickMessage(text) {
+      const input = document.getElementById('active-chat-input');
+      if (input) {
+        input.value = text;
+        handleSendChatMessage(new Event('submit'));
+      }
+    }
+
+    function handleSendChatMessage(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      const input = document.getElementById('active-chat-input');
+      const text = input.value.trim();
+      if (!text || !activeChatSellerId) return;
+
+      const conv = conversations.find(c => c.product.id === activeChatSellerId);
+      if (!conv) return;
+
+      conv.messages.push({
+        sender: 'user',
+        text: text,
+        time: 'Just now'
+      });
+      input.value = '';
+      renderChatMessages(conv);
+
+      input.disabled = true;
+      const msgContainer = document.getElementById('chat-messages-container');
+      const typingDiv = document.createElement('div');
+      typingDiv.id = 'chat-typing-dot';
+      typingDiv.className = 'flex items-center space-x-1.5 bg-zinc-800 rounded-2xl rounded-tl-none p-3 self-start text-xs max-w-[80px] shadow';
+      typingDiv.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+      msgContainer.appendChild(typingDiv);
+      msgContainer.scrollTop = msgContainer.scrollHeight;
+
+      setTimeout(() => {
+        const dot = document.getElementById('chat-typing-dot');
+        if (dot) dot.remove();
+
+        const replies = [
+          "Got it Alex! We can ship this right away via Window Escrow as soon as you authorize payment.",
+          "Perfect, I've noted your size preference! Tap the Pay button above whenever you're ready.",
+          "Thanks for reaching out! We also offer a complimentary clothing care guide with this order."
+        ];
+        const reply = replies[Math.floor(Math.random() * replies.length)];
+        
+        conv.messages.push({
+          sender: 'vendor',
+          text: reply,
+          time: 'Just now'
+        });
+        
+        input.disabled = false;
+        input.focus();
+        renderChatMessages(conv);
+      }, 1200);
+    }
+
+    // ==================== IN-APP PAYMENT HANDLERS ====================
+    function populatePaymentSelect() {
+      const select = document.getElementById('pay-product-select');
+      select.innerHTML = sampleProducts.map(p => `
+        <option value="${p.id}">${p.title} - ${p.priceFormatted} (${p.seller})</option>
+      `).join('');
+      updatePaymentSummary();
+    }
+
+    function openPaymentModal() {
+      document.getElementById('payment-step-content').classList.remove('hidden');
+      document.getElementById('payment-footer-btn').classList.remove('hidden');
+      document.getElementById('payment-success-content').classList.add('hidden');
+      document.getElementById('payment-modal').classList.remove('hidden');
+      updatePaymentSummary();
+    }
+
+    function openPaymentForProduct(productId) {
+      document.getElementById('pay-product-select').value = productId;
+      openPaymentModal();
+    }
+
+    function openPaymentForActiveChat() {
+      if (activeChatSellerId) {
+        openPaymentForProduct(activeChatSellerId);
+      } else {
+        openPaymentModal();
+      }
+    }
+
+    function closePaymentModal() {
+      document.getElementById('payment-modal').classList.add('hidden');
+    }
+
+    function updatePaymentSummary() {
+      const selectedId = document.getElementById('pay-product-select').value;
+      const product = sampleProducts.find(p => p.id === selectedId) || sampleProducts[0];
+      
+      document.getElementById('pay-item-price').innerText = product.priceFormatted;
+      document.getElementById('pay-total-price').innerText = product.priceFormatted;
+      document.getElementById('pay-button-label').innerText = `Authorize Escrow Payment (${product.priceFormatted})`;
+    }
+
+    function processInAppPayment() {
+      const selectedId = document.getElementById('pay-product-select').value;
+      const product = sampleProducts.find(p => p.id === selectedId) || sampleProducts[0];
+
+      const btn = document.getElementById('payment-footer-btn').querySelector('button');
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-xs"></i><span>Securing Escrow Funds...</span>';
+      btn.disabled = true;
+
+      setTimeout(() => {
+        btn.innerHTML = '<i class="fa-solid fa-lock text-xs"></i><span id="pay-button-label">Authorize Escrow Payment</span>';
+        btn.disabled = false;
+
+        document.getElementById('receipt-order-id').innerText = '#WIN-' + Math.floor(10000 + Math.random() * 90000);
+        document.getElementById('receipt-item-name').innerText = product.title;
+        document.getElementById('receipt-amount').innerText = product.priceFormatted;
+
+        document.getElementById('payment-step-content').classList.add('hidden');
+        document.getElementById('payment-footer-btn').classList.add('hidden');
+        document.getElementById('payment-success-content').classList.remove('hidden');
+      }, 1000);
+    }
+
+    function escapeHTML(str) {
+      return str.replace(/[&<>'"]/g, tag => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        "'": '&#39;',
+        '"': '&quot;'
+      }[tag] || tag));
+    }
+
+    function resetPrototype() {
+      swipesRemaining = 6;
+      superSwipes = 3;
+      currentCardIndex = 0;
+      conversations = [];
+      updateChatBadge();
+      init();
+    }
+
+    window.onload = init;
+  </script>
+</body>
+</html>
