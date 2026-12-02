@@ -38,9 +38,9 @@
 
 % -----------------------------------------------------
 
-\title{Grievance-Resolution System for a Tier-2/3 City}
+\title{Window: A Fast-Paced, Swipe-Based E-Commerce Application}
 
-\BvrSetLabInstructor{Dr. Raghav B. Venkataramaiyer}
+\BvrSetLabInstructor{Miss Paramveer Kaur}
 
 \BvrSubtitle{%
   Project Proposal for UCS503P  \\
@@ -49,13 +49,17 @@
 }
 
 \author{
-  Vidya Vaidyanathan, CSED%
-  \thanks{Roll No: \texttt{1024030xxx}, %
-    Email: \texttt{vvaidhanathan\_be24\@thapar.edu}}
+  Piyush Malik, CSED%
+  \thanks{Roll No: \texttt{1024030167}, %
+    Email: \texttt{pmalik\_be24@thapar.edu}}
   \and 
-  Bhanurekha Ganesan, CSED%
-  \thanks{Roll No: \texttt{1024030xxx}, %
-    Email: \texttt{bganesan\_be24\@thapar.edu}}
+  Paarth Singh, CSED%
+  \thanks{Roll No: \texttt{1024030160}, %
+    Email: \texttt{psingh20\_be24@thapar.edu}}
+  \and 
+  Bhuvik Garg, CSED%
+  \thanks{Roll No: \texttt{1024030550}, %
+    Email: \texttt{bgarg\_be24@thapar.edu}}
 }
 
 \date{\today}
@@ -65,178 +69,165 @@
 
 \section{Higher-order goal%
   \BvrHint{\ldots secondary framing}}
-This project aims to improve sustainable urban
-governance by reducing the time and effort required to
-resolve citizen issues. While the topic is broader than
-any single municipality, the immediate engineering
-objective is to translate \emph{efficient public
-  service delivery} into a measurable, deployable
-software solution.
+This project aims to revolutionize the way businesses---particularly those selling clothes, shoes, wardrobe items, paintings, decorations, and groceries---interact with their customers. By leveraging a fast-paced, swipe-based discovery interface similar to dating apps, we aim to increase customer engagement and facilitate direct interactions between buyers and sellers. The platform will be built using Tauri to ensure a fast, cross-platform desktop experience.
 
 \section{Time-to-value %
 \BvrHint{\ldots primary heuristic}}
 \begin{itemize}[leftmargin=0.7cm]
-    \item We will deliver meaningful increments quickly by prototyping the core user workflow and validating it with users within a short iteration window.
-    \item We will prioritize fast feedback over perfection by using weekly iterations (and targeting CI-backed automation early) to reduce release friction.
-    \item Success is defined by what can be delivered and measured in the first iteration, then improved based on user feedback.
+    \item We will deliver meaningful increments quickly by prototyping the core swipe-based product discovery and chat modules first, validating the interaction loop with mock data.
+    \item We will prioritize fast feedback by iterating weekly and ensuring the matching and communication pipelines are tested early.
+    \item Success is defined by what can be delivered and measured in the first iteration (a working swipe and chat loop), followed by subsequent additions like availability updates and reviews.
 \end{itemize}
 
 \section{Problem Statement}
-Citizens in a tier-2/3 Indian city face delays and uncertainty when reporting local issues (e.g., streetlight outages, water leakage, garbage accumulation, road potholes). Common pain points include:
+Currently, e-commerce platforms can be overwhelming for users due to cluttered interfaces and lack of direct communication with sellers. Businesses face challenges in engaging customers effectively. Common pain points include:
 \begin{itemize}[leftmargin=0.7cm]
-    \item \textbf{Fragmentation:} complaints are often made via multiple channels (calls, social media, paper forms), causing lost context.
-    \item \textbf{Low transparency:} citizens cannot easily see the status of their complaint (e.g., ``received'', ``assigned'', ``in progress'', ``resolved'').
-    \item \textbf{Slow coordination:} departments/field teams lack a unified, trackable workflow with clear ownership.
-    \item \textbf{Poor data quality:} duplicate or incomplete reports force rework and extend resolution time.
+    \item \textbf{Decision Fatigue:} Traditional grids and lists of products lead to choice overload, making it hard for customers to make quick decisions.
+    \item \textbf{Impersonal Experience:} Buyers lack a direct line of communication with sellers, making negotiations or specific inquiries difficult.
+    \item \textbf{Static Listings:} Product availability is often not updated in real-time, leading to canceled orders and dissatisfaction.
+    \item \textbf{Lack of Engagement:} Standard catalogs fail to capture the user's attention in a fast-paced digital environment.
 \end{itemize}
 
-\textbf{Why this matters now (contextual relevance):} In an urban setting with limited staff bandwidth, even small process improvements can noticeably reduce resolution delays and repeated submissions.
+\textbf{Why this matters now:} With diminishing attention spans, a gamified, fast-paced shopping experience can significantly boost user retention. Furthermore, fostering direct communication helps businesses build stronger customer relationships.
 
 \section{Proposed Solution %
 \BvrHint{\ldots Software Proposition}}
 \subsection{Overview}
-Build a \textbf{web-based} ``Grievance-to-Resolution'' system with the following components:
+Build a \textbf{cross-platform application} using \textbf{Tauri}, called \textbf{Window}, that provides a swipe-based e-commerce platform for businesses and buyers:
 \begin{itemize}[leftmargin=0.7cm]
-    \item \textbf{Citizen submission portal:} users submit an issue with photo (optional), category, and locality/ward.
-    \item \textbf{Automated triage:} basic duplicate detection and completeness checks.
-    \item \textbf{Department workflow:} assign issues to relevant department/team and update statuses.
-    \item \textbf{Status transparency:} citizens track status and receive notifications when resolved.
-    \item \textbf{Admin/ops dashboard:} performance summaries (resolution time, backlog).
+    \item \textbf{Swipe Interface:} A fast-paced discovery feed where users left/right swipe on products to show interest.
+    \item \textbf{Flexible Pricing:} Businesses can upload products without mandatory prices to encourage direct inquiries and negotiations, increasing interaction.
+    \item \textbf{Real-time Chat:} Direct communication channel between buyer and seller initiated upon showing interest.
+    \item \textbf{Live Availability:} Frequent and automated updates on product availability directly communicated to interested buyers.
+    \item \textbf{Review System:} Buyers can leave reviews and ratings for both the products and the sellers.
 \end{itemize}
 
 \subsection{Core workflow}
 \begin{enumerate}[leftmargin=0.7cm]
-    \item Citizen creates a complaint and receives a complaint ID immediately.
-    \item System validates completeness and suggests possible duplicates (lightweight similarity on text/category and approximate location).
-    \item Department staff update status (Received $\rightarrow$ Assigned $\rightarrow$ In Progress $\rightarrow$ Resolved).
-    \item Citizen views status updates and resolution notes.
+    \item Business owners onboard and upload their product catalogs (with or without prices) onto the platform.
+    \item Buyers use the swipe interface to discover products, swiping right to show interest or left to skip.
+    \item A right swipe triggers a connection, opening a chat between the buyer and the seller for inquiries, negotiation, and finalizing the purchase.
+    \item The system continuously tracks and updates the buyer on the availability of their liked products.
+    \item Post-interaction, buyers can rate and review the product and the seller.
 \end{enumerate}
 
-\subsection{Operational constraints for an educational, tier-2/3 setting}
+\subsection{Operational constraints for an educational, course-project setting}
 \begin{itemize}[leftmargin=0.7cm]
-    \item Keep the solution usable on low-to-mid range devices via responsive web design.
-    \item Avoid dependence on advanced research algorithms; focus on workflow, automation, and system correctness.
-    \item Design for deployability using common web hosting and managed databases.
+    \item Ensure the application is lightweight and performs optimally on desktop via Tauri.
+    \item Focus on the core mechanics of swipe discovery and real-time chat rather than complex payment gateways.
+    \item Design for deployability and ease of use, using managed backend services.
 \end{itemize}
 
 \section{Solution Approach %
 \BvrHint{\ldots Engineering focus}}
-This is an engineering course project, so we focus on scalable administrative and workflow aspects rather than novel algorithm research.
+This project focuses on building a seamless, high-performance desktop application using modern web technologies wrapped in Tauri.
 
-\subsection{Duplicate/quality assistance %
+\subsection{Core Mechanics %
 \BvrHint{\ldots non-research}}
-Duplicate detection will be heuristic-based:
+The system will rely on standard implementation patterns:
 \begin{itemize}[leftmargin=0.7cm]
-    \item Normalize text (category + short description keywords).
-    \item Use a simple similarity measure (e.g., token overlap / TF-IDF cosine with threshold) without claiming state-of-the-art.
-    \item Show top candidate duplicates to staff for decision; never fully auto-delete or auto-reject.
+    \item \textbf{Swipe Logic:} Implemented via standard frontend gestures and state management, without needing complex recommendation algorithms initially.
+    \item \textbf{Real-time Chat:} Powered by WebSockets or standard real-time database integrations (e.g., Firebase, Supabase) to ensure instant message delivery.
+    \item \textbf{Availability Tracking:} Simple event-driven updates from the seller dashboard pushed to the buyer's notification queue.
 \end{itemize}
 
-\subsection{Web architecture %
-\BvrHint{\ldots web-based solution}}
-A typical 3-tier web architecture:
+\subsection{Architecture %
+\BvrHint{\ldots Tauri-based solution}}
+A modern, decoupled architecture:
 \begin{itemize}[leftmargin=0.7cm]
-    \item \textbf{Frontend:} responsive UI for citizens and staff (status pages, submission form, dashboard).
-    \item \textbf{Backend API:} authentication, complaint submission, status transitions, assignment logic.
-    \item \textbf{Database:} store users, complaints, status history, attachments metadata.
+    \item \textbf{Frontend (Tauri):} A responsive and performant UI built with a modern web framework (e.g., React, Vue, or Svelte) wrapped in Tauri to run natively on desktop operating systems.
+    \item \textbf{Backend API:} A centralized API handling authentication, product feeds, user profiles, and the chat engine.
+    \item \textbf{Database:} A fast, scalable database capable of handling real-time status updates and messaging payloads.
 \end{itemize}
 
 \subsection{CI/CD and fast delivery enabler}
-CI/CD will be used to:
+CI/CD pipelines will ensure:
 \begin{itemize}[leftmargin=0.7cm]
-    \item Automatically build and run tests on every change.
-    \item Produce repeatable deployment artifacts to staging.
-    \item Enable safe and frequent releases of incremental features.
+    \item Automated builds of the Tauri application across target operating systems.
+    \item Execution of unit tests for both frontend logic and backend services.
+    \item Rapid iteration cycles to refine the swiping and chat functionalities based on testing feedback.
 \end{itemize}
 
 \section{Evaluation Criterion %
 \BvrHint{\ldots measurable and attributable}}
-We define success using measurable metrics tied to the core workflow.
+We define success by the fluidity of the user interaction and the reliability of the communication channels.
 
 \subsection{Primary evaluation metric}
-\textbf{Time-to-acknowledgement (TTA):} time between complaint submission and ``Received/Assigned'' status creation in the system.
+\textbf{Interaction Latency:} The time taken from a user swiping right on a product to the initiation of a chat session or interest logging.
 \begin{itemize}[leftmargin=0.7cm]
-    \item Target: median TTA $\le$ 2 hours during pilot window.
-    \item Attribution: measured from database timestamps (submission vs. first status update by staff).
+    \item Target: Median interaction latency $\le$ 2 seconds.
+    \item Attribution: Measured via client-side telemetry and database timestamp logging.
 \end{itemize}
 
 \subsection{Secondary evaluation metrics}
 \begin{itemize}[leftmargin=0.7cm]
-    \item \textbf{Resolution time reduction:} reduce time-to-resolved compared to baseline process (even if baseline is collected via survey).
-    \item \textbf{Duplicate rate:} percentage of complaints flagged as duplicates and resolved without rework.
-    \item \textbf{User clarity:} citizen-reported clarity of status using a simple 1--5 feedback question.
-    \item \textbf{Reliability:} availability of staging/production for login and submission during business hours (e.g., $\ge$ 99\% uptime in pilot).
+    \item \textbf{Message Delivery Time:} The time taken for a chat message to be delivered from buyer to seller (Target: $\le$ 1 second).
+    \item \textbf{Availability Sync Accuracy:} The delay between a seller marking a product out-of-stock and the buyer's UI reflecting the change.
+    \item \textbf{User Engagement:} The average number of swipes per active session during pilot testing.
 \end{itemize}
 
 \subsection{Pilot validation plan %
 \BvrHint{\ldots high-level}}
 \begin{itemize}[leftmargin=0.7cm]
-    \item Recruit 10--20 pilot users (citizens) and 3--5 staff roles (department simulation if real staff unavailable).
-    \item Compare metrics before/after within the iteration window by logging baseline estimates via short interviews or existing process observations.
+    \item Mock a catalog with 50-100 diverse products across categories (clothes, shoes, groceries, etc.).
+    \item Recruit small groups of testers to act as buyers and mock businesses, evaluating the discoverability and chat experience.
 \end{itemize}
 
 \section{Scalability %
 \BvrHint{\ldots with foresight}}
-The proposition should scale in both theoretical and practical senses.
-
 \begin{enumerate}[leftmargin=0.7cm]
-    \item \textbf{Scalable (theoretically):} The system should support growth in number of complaints and concurrent dashboard usage by:
+    \item \textbf{Scalable (theoretically):} The system should support high concurrent user loads by:
     \begin{itemize}[leftmargin=0.7cm]
-        \item decoupling components (frontend/backend),
-        \item enabling pagination and indexing for common queries,
-        \item using stateless API design.
+        \item Decoupling the product feed generation from the real-time chat service.
+        \item Caching product catalogs effectively.
+        \item Employing scalable WebSocket architectures for the chat functionality.
     \end{itemize}
     
-    \item \textbf{Operationally deployable (practically):} The system should run on common web hosting:
+    \item \textbf{Operationally deployable (practically):}
     \begin{itemize}[leftmargin=0.7cm]
-        \item managed database,
-        \item containerized or platform-hosted deployment,
-        \item CI/CD pipeline for staging/production.
+        \item The Tauri app can be easily distributed as standalone binaries.
+        \item The backend will run on cloud infrastructure with auto-scaling capabilities for the chat servers.
     \end{itemize}
 \end{enumerate}
 
 \section{Engine availability heuristic}
-A mature set of ``engines'' (tooling/services) is available to implement this as a web-based project:
+A rich ecosystem of tools is available to implement this:
 \begin{itemize}[leftmargin=0.7cm]
-    \item Web framework for REST APIs and templated/reactive pages.
-    \item Managed relational or document database.
-    \item Authentication approach (token-based or session-based).
-    \item Object storage for optional attachments (or local storage for pilot).
-    \item Test framework for unit/integration tests.
-    \item CI runner and staging deployment target.
+    \item \textbf{Tauri} for the desktop application wrapper (combining Rust backend with web frontend).
+    \item Modern frontend frameworks (React/Vue) for swipe animations and interactive UI.
+    \item Real-time backend platforms (e.g., Supabase, Firebase) for chat and live availability updates.
+    \item Cloud storage solutions for product images.
+    \item Automated build tools like GitHub Actions for cross-platform Tauri compilation.
 \end{itemize}
-We will use these mature components to focus on workflow design, correctness, and measurement rather than inventing new infrastructure.
+We will leverage these existing technologies to focus on user experience and workflow rather than foundational infrastructure.
 
 \section{Project scope and deliverables %
 \BvrHint{\ldots iteration-friendly}}
 \subsection{Initial deliverable %
 \BvrHint{\ldots first iteration}}
 \begin{itemize}[leftmargin=0.7cm]
-    \item Citizen submission form + complaint ID generation
-    \item Staff workflow: update status and assignment
-    \item Citizen status page: view timeline/history
-    \item Basic logging and timestamps for TTA measurement
-    \item CI: build + backend unit tests + linting
-    \item CD to staging with a single command or pipeline job
+    \item Seller dashboard to upload products (image, description, optional price).
+    \item Buyer application (Tauri-based) featuring the swipe interface (right = interest, left = pass).
+    \item Core interest-logging mechanism saving matched products to the buyer's profile.
 \end{itemize}
 
 \subsection{Subsequent deliverables}
 \begin{itemize}[leftmargin=0.7cm]
-    \item Lightweight duplicate suggestions with staff review
-    \item Notification layer (email/SMS optional in later iteration; can start with in-app notifications)
-    \item Admin dashboard for metrics and backlog
-    \item Improved search/filtering and indexed queries for scale readiness
+    \item Real-time chat module for buyer-seller communication on 'matched' products.
+    \item Live availability updates and push notifications.
+    \item Review and rating system for sellers and specific products.
+    \item Polished animations and enhanced UI/UX elements.
 \end{itemize}
 
 \section{Risks and mitigations}
 \begin{itemize}[leftmargin=0.7cm]
-    \item \textbf{Data privacy / consent:} minimize collected data; keep attachments optional; store only what is needed.
-    \item \textbf{Staff adoption:} provide an easy UI for status updates; keep workflow steps minimal; include shortcuts.
-    \item \textbf{Evaluation measurement ambiguity:} instrument timestamps and define clear status transitions before development begins.
-    \item \textbf{Operational issues in pilot:} use staging early; ensure CI/CD produces repeatable deployments.
+    \item \textbf{Spam and Quality Control:} Unpriced products might lead to spam inquiries. Mitigation: Limit daily swipes or require basic verification for buyers.
+    \item \textbf{Performance on low-end devices:} Swipe animations can be resource-intensive. Mitigation: Optimize frontend code and leverage Tauri's lightweight nature over Electron.
+    \item \textbf{Real-time Infrastructure Complexity:} Managing WebSockets can be challenging. Mitigation: Use established BaaS providers (like Supabase) to handle real-time sync robustly.
+    \item \textbf{App Distribution:} Distributing desktop apps requires code signing. Mitigation: Use generic builds for testing or rely on GitHub Actions for automated basic builds.
 \end{itemize}
 
 \section{Summary}
-This project proposes a deployable web platform to reduce grievance handling delays in a tier-2/3 city context. It meets the course criteria by emphasizing time-to-value through rapid iterations, implementing CI/CD to support frequent safe releases, and using measurable evaluation criteria (especially time-to-acknowledgement). It remains focused on engineering workflow and scalability readiness rather than research-driven novelty.
+Window is a proposed Tauri-based e-commerce platform designed to bring the fast-paced, engaging experience of swipe-based discovery to retail businesses. By omitting mandatory pricing to foster communication, integrating real-time chat, and providing live availability updates, the platform aims to create a highly interactive and personalized shopping experience. The project emphasizes rapid iteration, focusing on interaction latency and reliable communication as key success metrics, utilizing a modern decoupled architecture suitable for an educational environment.
 
 \end{document}
