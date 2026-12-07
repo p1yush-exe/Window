@@ -1,24 +1,28 @@
-import { env } from './env'
-
 export interface RazorpayPrefill {
   name?: string
   email?: string
-  contact?: string
 }
 
 export interface RazorpayCheckoutOptions {
-  amount: number // in INR (Rupees)
+  /** Order created and priced by the createOrder Cloud Function. */
+  orderId: string
+  keyId: string
+  amountPaise: number
   name?: string
   description?: string
   prefill?: RazorpayPrefill
-  onSuccess: (paymentId: string) => void | Promise<void>
-  onDismiss?: () => void
+}
+
+export interface RazorpaySuccess {
+  paymentId: string
+  orderId: string
+  signature: string
 }
 
 interface RazorpaySuccessResponse {
   razorpay_payment_id: string
-  razorpay_order_id?: string
-  razorpay_signature?: string
+  razorpay_order_id: string
+  razorpay_signature: string
 }
 
 let scriptPromise: Promise<void> | null = null
@@ -60,96 +64,44 @@ export function loadRazorpayScript(): Promise<void> {
 }
 
 /**
- * Opens Razorpay Standard Checkout popup.
- *
- * If VITE_RAZORPAY_KEY_ID is set in .env, it initiates real/test Razorpay payments.
- * If not set, it throws an error instructing to configure VITE_RAZORPAY_KEY_ID.
+ * Opens Razorpay Standard Checkout for a server-created order. Resolves with the payment
+ * details (to be verified by the server) or null if the person closed the checkout.
+ * Nothing is credited here: the verifyPayment function does that after checking the
+ * signature with the Razorpay key secret, which never leaves the server.
  */
-export async function openRazorpayCheckout({
-  amount,
-  name = 'Window',
-  description = 'In-app purchase',
-  prefill,
-  onSuccess,
-  onDismiss,
-}: RazorpayCheckoutOptions): Promise<void> {
-  const key = env.razorpay.keyId
-  if (!key) {
-    throw new Error('Razorpay is not configured. Add VITE_RAZORPAY_KEY_ID to your .env file.')
-  }
-
+export async function openRazorpayCheckout({ orderId, keyId, amountPaise, name = 'Window', description = 'In-app purchase', prefill }: RazorpayCheckoutOptions): Promise<RazorpaySuccess | null> {
   await loadRazorpayScript()
-
   const RazorpayConstructor = (window as unknown as {
     Razorpay?: new (options: Record<string, unknown>) => {
       open: () => void
       on: (event: string, callback: (response: unknown) => void) => void
     }
   }).Razorpay
+  if (!RazorpayConstructor) throw new Error('Razorpay SDK failed to initialize.')
 
-  if (!RazorpayConstructor) {
-    throw new Error('Razorpay SDK failed to initialize.')
-  }
-
-  const amountPaise = Math.round(amount * 100)
-
-  // Create Razorpay Order via Railway backend to enable UPI Intent and QR
-  let orderId: string | undefined
-  let effectiveKey = key
-  try {
-    const res = await fetch('https://www.raycrafting.store/api/window/order', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        amount: amountPaise,
-        description,
-        userId: prefill?.email || prefill?.name || '',
-      }),
-    })
-    if (res.ok) {
-      const data = (await res.json()) as { orderId?: string; keyId?: string }
-      if (data.orderId) {
-        orderId = data.orderId
-      }
-      if (data.keyId) {
-        effectiveKey = data.keyId
-      }
-    }
-  } catch (err) {
-    console.warn('Could not contact order endpoint, continuing with standard checkout:', err)
-  }
-
-  return new Promise<void>((resolve, reject) => {
-    // Setup RazorpayWebViewBridge fallback on window if running inside WebView
-    if (typeof window !== 'undefined') {
-      const upiApps = [
-        'com.google.android.apps.nbu.paisa.user',
-        'com.phonepe.app',
-        'net.one97.paytm',
-        'in.org.npci.upiapp',
-        'com.dreamplug.androidapp',
-        'com.whatsapp',
-        'in.amazon.mShop.android.shopping',
-      ]
-      const win = window as unknown as {
-        RazorpayWebViewBridge?: { onLoadWebView: () => void }
-        handleWebViewMessage?: (d: unknown) => void
-      }
-      if (!win.RazorpayWebViewBridge) {
-        win.RazorpayWebViewBridge = {
-          onLoadWebView: () => {
-            if (typeof win.handleWebViewMessage === 'function') {
-              win.handleWebViewMessage({ upi_intent_data: upiApps })
-            }
-          },
-        }
+  return new Promise<RazorpaySuccess | null>((resolve, reject) => {
+    // Inside the Android WebView, tell Razorpay which UPI apps can take the intent.
+    const upiApps = [
+      'com.google.android.apps.nbu.paisa.user',
+      'com.phonepe.app',
+      'net.one97.paytm',
+      'in.org.npci.upiapp',
+      'com.dreamplug.androidapp',
+      'com.whatsapp',
+      'in.amazon.mShop.android.shopping',
+    ]
+    const win = window as unknown as { RazorpayWebViewBridge?: { onLoadWebView: () => void }; handleWebViewMessage?: (d: unknown) => void }
+    if (!win.RazorpayWebViewBridge) {
+      win.RazorpayWebViewBridge = {
+        onLoadWebView: () => {
+          if (typeof win.handleWebViewMessage === 'function') win.handleWebViewMessage({ upi_intent_data: upiApps })
+        },
       }
     }
 
-    const options: Record<string, unknown> = {
-      key: effectiveKey,
+    const rzp = new RazorpayConstructor({
+      key: keyId,
+      order_id: orderId,
       amount: amountPaise,
       currency: 'INR',
       name,
@@ -158,51 +110,22 @@ export async function openRazorpayCheckout({
       prefill: {
         ...(prefill?.name ? { name: prefill.name } : {}),
         ...(prefill?.email ? { email: prefill.email } : {}),
-        ...(prefill?.contact ? { contact: prefill.contact } : {}),
       },
       config: {
         display: {
-          blocks: {
-            banks: {
-              name: 'Pay via UPI',
-              instruments: [{ method: 'upi' }],
-            },
-          },
+          blocks: { banks: { name: 'Pay via UPI', instruments: [{ method: 'upi' }] } },
           sequence: ['block.banks'],
           preferences: { show_default_blocks: true },
         },
       },
-      theme: {
-        color: '#22c55e', // Window eager-green brand color
-      },
-      modal: {
-        ondismiss: () => {
-          onDismiss?.()
-          resolve()
-        },
-      },
-      handler: async (response: RazorpaySuccessResponse) => {
-        try {
-          await onSuccess(response.razorpay_payment_id)
-          resolve()
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error('Failed to process order.'))
-        }
-      },
-    }
-
-    if (orderId) {
-      options.order_id = orderId
-    }
-
-    const rzp = new RazorpayConstructor(options)
-
+      theme: { color: '#00566d' },
+      modal: { ondismiss: () => resolve(null) },
+      handler: (r: RazorpaySuccessResponse) => resolve({ paymentId: r.razorpay_payment_id, orderId: r.razorpay_order_id, signature: r.razorpay_signature }),
+    })
     rzp.on('payment.failed', (response: unknown) => {
       const err = response as { error?: { description?: string } }
-      const message = err.error?.description || 'Payment was declined or cancelled.'
-      reject(new Error(message))
+      reject(new Error(err.error?.description || 'Payment was declined or cancelled.'))
     })
-
     rzp.open()
   })
 }

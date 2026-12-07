@@ -24,6 +24,7 @@ export function IntroGate({ onDone }: { onDone: () => void }) {
   const [phase, setPhase] = useState<'closed' | 'ajar' | 'open' | 'through'>('closed')
   const [tilt, setTilt] = useState({ x: 0, y: 0 })
   const done = useRef(false)
+  const root = useRef<HTMLDivElement>(null)
 
   function finish() {
     if (done.current) return
@@ -41,6 +42,7 @@ export function IntroGate({ onDone }: { onDone: () => void }) {
   }
 
   useEffect(() => {
+    root.current?.focus()
     const t = setTimeout(finish, 15000) // never trap anyone
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -67,8 +69,16 @@ export function IntroGate({ onDone }: { onDone: () => void }) {
       onPointerEnter={() => !app && phase === 'closed' && setPhase('ajar')}
       onPointerLeave={() => !app && phase === 'ajar' && setPhase('closed')}
       onClick={open}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          open()
+        } else if (e.key === 'Escape') finish()
+      }}
+      ref={root}
+      tabIndex={0}
       role="button"
-      aria-label="Open the shop"
+      aria-label="Window. Press Enter to open the shop doors and start, or Escape to skip."
     >
       <div className="intro-scene" style={{ '--px': bgX, '--py': bgY, '--slide': slide } as React.CSSProperties}>
         <div className="intro-layer intro-bg" />
@@ -79,7 +89,7 @@ export function IntroGate({ onDone }: { onDone: () => void }) {
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-end px-5 pb-[calc(var(--safe-bottom)+20px)]">
         <span className="flex items-center gap-2 rounded-xl border-2 border-charcoal bg-white px-4 py-2.5 text-[15px] font-bold tracking-[0.053em] text-charcoal uppercase">
-          <Sparkles {...ICON_SM} className="text-eager-green" /> {app ? 'Tap to open' : 'Click to enter'}
+          <Sparkles {...ICON_SM} className="text-teal" aria-hidden="true" /> {app ? 'Tap to open' : 'Click to enter'}
         </span>
       </div>
     </div>

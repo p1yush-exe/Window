@@ -123,7 +123,7 @@ export function CameraCapture({ onCapture, onCancel }: Props) {
             type="button"
             onClick={() => (native && previewFailed ? void nativePick('camera') : snap())}
             disabled={!ready && !(native && previewFailed)}
-            className="flex h-18 w-18 items-center justify-center rounded-full border-4 border-white bg-eager-green disabled:opacity-40"
+            className="flex h-18 w-18 items-center justify-center rounded-full border-4 border-white bg-teal disabled:opacity-40"
             aria-label="Take photo"
           >
             <Camera size={28} strokeWidth={2} absoluteStrokeWidth className="text-white" />

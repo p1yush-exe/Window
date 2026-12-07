@@ -1,4 +1,7 @@
 import type { Timestamp } from 'firebase/firestore'
+import type { FrameStyle } from './catalog'
+
+export * from './catalog'
 
 export type Role = 'buyer' | 'vendor'
 export type Availability = 'in_stock' | 'low' | 'out_of_stock'
@@ -54,11 +57,23 @@ export interface UserProfile {
   lastDailyGrant: string | null
   appBonusGranted: boolean
   hasShop: boolean
+  /** Which terms/privacy version the person agreed to, and when (DPDP Act consent record). */
+  consent?: { termsVersion: string; privacyVersion: string; agreedAt: number } | null
+  /** 13–17 year olds need a parent or guardian to confirm by email before they can swipe, chat, buy or sell. */
+  ageGroup?: AgeGroup
+  guardianEmail?: string | null
+  guardianStatus?: GuardianStatus
   createdAt: Timestamp | null
 }
 
-export const DAILY_SWIPES = 5
-export const APP_BONUS_SUPER = 2
+export type AgeGroup = 'adult' | 'teen'
+export type GuardianStatus = 'not_needed' | 'pending' | 'verified' | 'declined'
+export const MIN_AGE = 13
+
+/** True when the account may use features that share data with others or involve money. */
+export const fullAccess = (p: Pick<UserProfile, 'ageGroup' | 'guardianStatus'> | null | undefined) =>
+  Boolean(p) && (p!.ageGroup !== 'teen' || p!.guardianStatus === 'verified')
+
 
 /** Owner profile: credentials, verification, tokens and payment ids. Doc id == owner uid. */
 export interface Vendor {
@@ -77,10 +92,6 @@ export interface Vendor {
   createdAt: Timestamp | null
 }
 
-export const UPLOADS_PER_TOKEN = 10
-export const FREE_TOKENS = 1
-
-export type FrameStyle = 'none' | 'lime' | 'bone' | 'double' | 'dashed'
 
 export interface ShopTheme {
   frame: FrameStyle
@@ -133,9 +144,26 @@ export interface Product {
   claimedBy?: string | null
   claimedByName?: string | null
   claimedAt?: Timestamp | null
+  /** Set by moderation (3+ reports, or the Window team). Hidden products leave every feed. */
+  moderation?: 'hidden' | null
   createdAt: Timestamp | null
   updatedAt: Timestamp | null
 }
+
+// ---------- reports ----------
+
+export type ReportTarget = 'product' | 'shop' | 'user'
+export const REPORT_REASONS = [
+  'Inappropriate or offensive',
+  'Prohibited item',
+  'Scam or fraud',
+  'Fake or misleading',
+  'Harassment or hate',
+  'Someone under 13',
+  'Something else',
+] as const
+export type ReportReason = (typeof REPORT_REASONS)[number]
+export const reportIdFor = (reporterUid: string, type: ReportTarget, targetId: string) => `${reporterUid}_${type}_${targetId}`.slice(0, 1400)
 
 export type LikeType = 'swipe' | 'super'
 export type LikeStatus = 'pending' | 'accepted' | 'declined'
@@ -154,6 +182,9 @@ export interface Like {
   status: LikeStatus
   createdAt: Timestamp | null
   decidedAt: Timestamp | null
+  /** Set when the seller refunded this super swipe (see /refunds). */
+  refunded?: boolean
+  refundedAt?: Timestamp | null
 }
 
 export interface Match {
@@ -199,7 +230,7 @@ export interface Review {
   createdAt: Timestamp | null
 }
 
-export type NotificationType = 'availability' | 'like' | 'match' | 'superswipe' | 'system'
+export type NotificationType = 'availability' | 'like' | 'match' | 'superswipe' | 'refund' | 'system'
 
 export interface AppNotification {
   id: string
@@ -212,48 +243,55 @@ export interface AppNotification {
   createdAt: Timestamp | null
 }
 
-export type PurchaseKind = 'swipes' | 'superSwipes' | 'tokens' | 'autoMatch' | 'decoration'
+// ---------- support ----------
 
-export interface Bundle {
-  qty: number
-  listPrice: number
-  price: number
-}
+export type TicketStatus = 'open' | 'escalated' | 'resolved'
+export type TicketCategory = 'super_swipe_refund' | 'payment' | 'account' | 'data_request' | 'account_deletion' | 'report' | 'other'
 
-export const SWIPE_BUNDLES: Bundle[] = [
-  { qty: 10, listPrice: 444, price: 350 },
-  { qty: 15, listPrice: 1111, price: 950 },
-  { qty: 25, listPrice: 1333, price: 1200 },
+export const TICKET_CATEGORIES: Array<{ value: TicketCategory; label: string }> = [
+  { value: 'super_swipe_refund', label: 'Super swipe not refunded' },
+  { value: 'payment', label: 'Payment or bundle problem' },
+  { value: 'account', label: 'Account or login' },
+  { value: 'data_request', label: 'My data: get a copy or correct it' },
+  { value: 'account_deletion', label: 'Delete my account' },
+  { value: 'report', label: 'Report a seller, shopper or listing' },
+  { value: 'other', label: 'Something else' },
 ]
-export const SUPER_BUNDLES: Bundle[] = [
-  { qty: 5, listPrice: 444, price: 350 },
-  { qty: 10, listPrice: 1111, price: 950 },
-  { qty: 15, listPrice: 1333, price: 1200 },
-]
-export const TOKEN_BUNDLES: Bundle[] = [
-  { qty: 5, listPrice: 512.34, price: 499.99 },
-  { qty: 10, listPrice: 1015.56, price: 999.99 },
-  { qty: 15, listPrice: 1518.78, price: 1499.99 },
-  { qty: 20, listPrice: 2022.0, price: 1999.99 },
-]
-export const AUTO_MATCH_PRICE_PER_DAY = 99.99
 
-export interface Decoration {
+export interface SupportTicket {
   id: string
-  name: string
-  blurb: string
-  price: number
-  frame?: FrameStyle
-  badge?: string
+  uid: string
+  userName: string
+  role: Role
+  category: TicketCategory
+  subject: string
+  relatedLikeId: string | null
+  relatedProductTitle: string | null
+  status: TicketStatus
+  resolvedBy: 'customer' | 'assistant' | 'team' | null
+  /** Customer said the assistant closed it wrongly. */
+  disputed: boolean
+  aiConsent: boolean
+  assistantTyping?: boolean
+  escalatedAt: Timestamp | null
+  resolvedAt?: Timestamp | null
+  createdAt: Timestamp | null
+  updatedAt: Timestamp | null
+  lastMessageAt: Timestamp | null
 }
-export const DECORATIONS: Decoration[] = [
-  { id: 'frame-lime', name: 'Surveyor frame', blurb: 'Lime hairline around every product card.', price: 149, frame: 'lime' },
-  { id: 'frame-bone', name: 'Vellum frame', blurb: 'Thick bone border, editorial look.', price: 149, frame: 'bone' },
-  { id: 'frame-double', name: 'Double rule', blurb: 'Two thin rules, like a print catalogue.', price: 199, frame: 'double' },
-  { id: 'frame-dashed', name: 'Survey dashes', blurb: 'Dashed survey-marker outline.', price: 99, frame: 'dashed' },
-  { id: 'badge-studio', name: '“Studio” badge', blurb: 'A mono STUDIO tag on your cards.', price: 249, badge: 'Studio' },
-  { id: 'badge-original', name: '“Original” badge', blurb: 'Marks hand-made originals.', price: 249, badge: 'Original' },
-]
+
+export interface SupportMessage {
+  id: string
+  sender: 'customer' | 'assistant' | 'system'
+  body: string
+  clientTs?: number
+  createdAt: Timestamp | null
+  pending?: boolean
+}
+
+export const ticketNumber = (id: string) => `T-${id.slice(0, 6).toUpperCase()}`
+
+export type PurchaseKind = 'swipes' | 'superSwipes' | 'tokens' | 'autoMatch' | 'decoration'
 
 export const RADIUS_STEPS_KM = [10, 25, 50] as const
 export const FEED_MIN_RESULTS = 20

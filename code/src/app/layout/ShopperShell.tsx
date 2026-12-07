@@ -5,10 +5,12 @@ import { cx } from '@/components/ui'
 import { ArrowLeftRight, Heart, HeartPlus, ICON, ShoppingBag, User } from '@/components/icons'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { LoginSheet } from '@/features/auth/LoginSheet'
+import { GuardianBanner } from '@/features/auth/GuardianBanner'
 import { BuySwipesSheet } from '@/features/economy/BuySwipesSheet'
 import { grantAppBonus, grantDailySwipes, listenMatches } from '@/lib/db'
 import { setMode } from '@/lib/mode'
 import { isApp } from '@/lib/platform'
+import { todayKey } from '@/lib/types'
 
 /**
  * Shopper chrome lives in four corner notches; the middle is for cards.
@@ -25,8 +27,8 @@ export function ShopperShell() {
 
   useEffect(() => {
     if (!profile) return
-    void grantDailySwipes(profile).catch(() => undefined)
-    if (isApp()) void grantAppBonus(profile).catch(() => undefined)
+    if (profile.lastDailyGrant !== todayKey()) void grantDailySwipes(profile).catch(() => undefined)
+    if (isApp() && !profile.appBonusGranted) void grantAppBonus(profile).catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.uid, profile?.lastDailyGrant, profile?.appBonusGranted])
 
@@ -51,36 +53,38 @@ export function ShopperShell() {
   const onMe = location.pathname.startsWith('/me')
 
   return (
-    <div className="relative flex min-h-dvh flex-col bg-white">
+    <div className="relative flex min-h-dvh flex-col bg-canvas">
+      <a href="#main" className="skip-link">Skip to content</a>
       {/* Top-left notch: counters */}
       <motion.div className={cx('notch notch-tl origin-top-left', empty && onFeed && 'is-active')} animate={{ scale: empty && onFeed ? 1.12 : 1 }} transition={{ type: 'spring', stiffness: 300, damping: 18 }}>
-        <button type="button" onClick={() => (profile ? setBuyOpen('swipes') : setLoginOpen(true))} className="notch-btn" aria-label={`${swipes} swipes left. Open the swipe shop`}>
-          <Heart {...ICON} size={36} fill="currentColor" className={empty && onFeed ? 'text-white' : 'text-swipe'} />
+        <button type="button" onClick={() => (profile ? setBuyOpen('swipes') : setLoginOpen(true))} className="notch-btn" aria-label={profile ? `${swipes} swipes left. Buy swipes` : 'Swipes. Log in to see your balance'}>
+          <Heart {...ICON} size={36} fill="currentColor" aria-hidden="true" className={empty && onFeed ? 'text-white' : 'text-swipe'} />
           {profile ? swipes : '—'}
         </button>
-        <span className="notch-sep" />
-        <button type="button" onClick={() => (profile ? setBuyOpen('superSwipes') : setLoginOpen(true))} className="notch-btn" aria-label={`${supers} super swipes left. Open the swipe shop`}>
+        <span className="notch-sep" aria-hidden="true" />
+        <button type="button" onClick={() => (profile ? setBuyOpen('superSwipes') : setLoginOpen(true))} className="notch-btn" aria-label={profile ? `${supers} super swipes left. Buy super swipes` : 'Super swipes. Log in to see your balance'}>
           <HeartPlus {...ICON} size={36} fill="currentColor" className={empty && onFeed ? 'text-white' : 'text-super'} />
           {profile ? supers : '—'}
         </button>
       </motion.div>
 
       {/* Top-right notch: swap account type */}
-      <button type="button" onClick={switchToSeller} className="notch notch-tr notch-btn" aria-label="Switch to seller" title="Switch to seller">
-        <ArrowLeftRight size={36} strokeWidth={2.5} absoluteStrokeWidth />
+      <button type="button" onClick={switchToSeller} className="notch notch-tr notch-btn" aria-label="Switch to the seller side" title="Switch to seller">
+        <ArrowLeftRight size={36} strokeWidth={2.5} absoluteStrokeWidth aria-hidden="true" />
       </button>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col pt-[calc(var(--safe-top)+64px)] pb-[calc(5rem+var(--safe-bottom))]">
+      <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-5xl flex-1 flex-col pt-[calc(var(--safe-top)+64px)] pb-[calc(5rem+var(--safe-bottom))] outline-none">
+        <GuardianBanner profile={profile} />
         <Outlet />
       </main>
 
       {/* Bottom-left notch: liked & chats (tap again to return to the feed) */}
-      <NavLink to={onBag ? '/feed' : '/bag'} className={cx('notch notch-bl notch-btn relative', onBag && 'is-active')} aria-label={onBag ? 'Back to the feed' : 'Liked and chats'}>
+      <NavLink to={onBag ? '/feed' : '/bag'} className={cx('notch notch-bl notch-btn relative', onBag && 'is-active')} aria-label={onBag ? 'Back to the feed' : `Your bag: liked products and chats${unread ? `, ${unread} unread` : ''}`}>
         <ShoppingBag size={36} strokeWidth={2.25} absoluteStrokeWidth />
-        {unread > 0 && <span className="absolute -top-2 right-2 rounded-lg bg-super px-1.5 text-[11px] font-bold text-white">{unread}</span>}
+        {unread > 0 && <span aria-hidden="true" className="absolute -top-2 right-2 rounded-lg bg-super px-1.5 text-[11px] font-bold text-white">{unread}</span>}
       </NavLink>
       {/* Bottom-right notch: profile (tap again to return to the feed) */}
-      <NavLink to={onMe ? '/feed' : '/me'} className={cx('notch notch-br notch-btn', onMe && 'is-active')} aria-label={onMe ? 'Back to the feed' : 'Profile'}>
+      <NavLink to={onMe ? '/feed' : '/me'} className={cx('notch notch-br notch-btn', onMe && 'is-active')} aria-label={onMe ? 'Back to the feed' : 'Your profile'}>
         <User size={36} strokeWidth={2.25} absoluteStrokeWidth />
       </NavLink>
 

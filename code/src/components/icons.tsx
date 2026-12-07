@@ -2,7 +2,7 @@ export {
   Heart, ShoppingBag, User, Store, Plus, ArrowLeftRight, Camera, Image, ImagePlus, MapPin, Search, X, Check,
   ChevronLeft, ChevronRight, Bell, MessageCircle, Settings, Tag, Coins, Download, Sun, Moon, Star, Crop, Sparkles, LogOut,
   Pencil, Trash2, Send, Lock, Map, Package, Inbox, Ticket, Gem, Zap, Shield, Globe, Phone, Mail, Info, RefreshCw,
-  SlidersHorizontal, Smartphone, CircleAlert, ThumbsDown, BadgeCheck,
+  SlidersHorizontal, Smartphone, CircleAlert, ThumbsDown, BadgeCheck, LifeBuoy,
 } from 'lucide-react'
 
 /** Shared sizing: 20px stroke icons in the mono UI voice. */

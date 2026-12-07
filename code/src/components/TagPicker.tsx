@@ -8,16 +8,16 @@ export function TagPicker({ value, onChange, max = MAX_TAGS, label = 'Tags', hin
   }
   return (
     <div>
-      <span className="label mb-1 block">
+      <span className="label mb-1 block" aria-hidden="true">
         {label} <span className="normal-case">({value.length}/{max})</span>
       </span>
       {hint && <p className="mb-2 text-[13px] text-pencil-gray">{hint}</p>}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${label}, ${value.length} of ${max} chosen`}>
         {TAGS.map((t) => {
           const on = value.includes(t)
           const full = !on && value.length >= max
           return (
-            <button key={t} type="button" onClick={() => toggle(t)} disabled={full} className={cx('rounded px-2.5 py-1.5 font-mono text-[11px] tracking-[0.053em] uppercase ring-1 transition', on ? 'bg-eager-green text-white ring-eager-green' : 'text-charcoal ring-line hover:ring-spark-blue', full && 'opacity-40')}>
+            <button key={t} type="button" aria-pressed={on} onClick={() => toggle(t)} disabled={full} className={cx('min-h-8 rounded px-2.5 py-1.5 font-mono text-[11px] tracking-[0.053em] uppercase ring-1 transition', on ? 'bg-teal text-white ring-teal' : 'text-charcoal ring-line hover:ring-link', full && 'opacity-40')}>
               {t}
             </button>
           )

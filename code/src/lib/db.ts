@@ -14,7 +14,6 @@ import {
   setDoc,
   startAfter,
   startAt,
-  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -23,14 +22,13 @@ import {
   type QueryDocumentSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore'
-import { db } from './firebase'
+import { httpsCallable } from 'firebase/functions'
+import { db, functions } from './firebase'
 import { areaLabel, geohashBounds, geohashOf, type LatLng } from './geo'
 import {
-  APP_BONUS_SUPER,
   DAILY_SWIPES,
   FREE_TOKENS,
   UPLOADS_PER_TOKEN,
-  likeIdFor,
   matchIdFor,
   newProductCode,
   reviewIdFor,
@@ -43,12 +41,19 @@ import {
   type Message,
   type PaymentMode,
   type Product,
-  type PurchaseKind,
+  type AgeGroup,
+  type PurchaseItem,
+  type ReportReason,
+  type ReportTarget,
+  reportIdFor,
   type Review,
   type Role,
   type Shop,
   type ShopTheme,
   type StoreLocation,
+  type SupportMessage,
+  type SupportTicket,
+  type TicketCategory,
   type UserProfile,
   type Vendor,
 } from './types'
@@ -82,6 +87,7 @@ function profileFrom(snap: DocumentSnapshot<DocumentData>): UserProfile | null {
     lastDailyGrant: d.lastDailyGrant ?? null,
     appBonusGranted: d.appBonusGranted ?? false,
     hasShop: d.hasShop ?? false,
+    consent: d.consent ?? null,
     createdAt: d.createdAt ?? null,
   }
 }
@@ -107,6 +113,10 @@ export const refs = {
   reviews: () => collection(db, 'reviews'),
   review: (id: string) => doc(db, 'reviews', id),
   purchases: () => collection(db, 'purchases'),
+  refund: (likeId: string) => doc(db, 'refunds', likeId),
+  tickets: () => collection(db, 'supportTickets'),
+  ticket: (id: string) => doc(db, 'supportTickets', id),
+  ticketMessages: (id: string) => collection(db, 'supportTickets', id, 'messages'),
 }
 
 // ---------- users ----------
@@ -123,8 +133,18 @@ export async function createProfile(
   uid: string,
   role: Role,
   displayName: string,
-  extras: { avatarUrl?: string | null; location?: StoreLocation | null; interests?: string[]; email?: string | null; phone?: string | null } = {},
+  extras: {
+    avatarUrl?: string | null
+    location?: StoreLocation | null
+    interests?: string[]
+    email?: string | null
+    phone?: string | null
+    consent?: UserProfile['consent']
+    ageGroup?: AgeGroup
+    guardianEmail?: string | null
+  } = {},
 ) {
+  const teen = extras.ageGroup === 'teen'
   await setDoc(refs.user(uid), {
     role,
     displayName,
@@ -139,23 +159,38 @@ export async function createProfile(
     lastDailyGrant: todayKey(),
     appBonusGranted: false,
     hasShop: role === 'vendor',
+    consent: extras.consent ?? null,
+    ageGroup: teen ? 'teen' : 'adult',
+    guardianEmail: teen ? (extras.guardianEmail ?? '').trim().toLowerCase() : null,
+    guardianStatus: teen ? 'pending' : 'not_needed',
     createdAt: serverTimestamp(),
   })
 }
 
+/** Callable Cloud Function with typed input and output. */
+function call<I, O>(name: string) {
+  const fn = httpsCallable<I, O>(functions, name)
+  return async (data: I): Promise<O> => {
+    try {
+      return (await fn(data)).data
+    } catch (e) {
+      // Surface the server's message ("No swipes left.") rather than the error code.
+      throw new Error(e instanceof Error && e.message ? e.message : 'Something went wrong')
+    }
+  }
+}
+
 export async function updateProfile(
   uid: string,
-  data: Partial<Pick<UserProfile, 'displayName' | 'username' | 'phone' | 'email' | 'avatarUrl' | 'location' | 'interests' | 'hasShop'>>,
+  data: Partial<Pick<UserProfile, 'displayName' | 'username' | 'phone' | 'email' | 'avatarUrl' | 'location' | 'interests' | 'hasShop' | 'consent'>>,
 ) {
   await updateDoc(refs.user(uid), data)
 }
 
-/** Grants the daily swipes once per calendar day. Returns true when something was granted. */
-export async function grantDailySwipes(profile: UserProfile): Promise<boolean> {
-  const today = todayKey()
-  if (profile.lastDailyGrant === today) return false
-  await updateDoc(refs.user(profile.uid), { swipes: profile.swipes + DAILY_SWIPES, lastDailyGrant: today })
-  return true
+/** Grants the daily swipes once per calendar day (server side). Returns true when something was granted. */
+export async function grantDailySwipes(_profile?: UserProfile): Promise<boolean> {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return (await call<{ timeZone: string }, { granted: boolean }>('claimDailySwipes')({ timeZone })).granted
 }
 
 /** Backfills fields on profiles created before the swipe economy existed. */
@@ -164,42 +199,38 @@ export async function ensureProfileDefaults(uid: string): Promise<boolean> {
   if (!snap.exists()) return false
   const d = snap.data() as Record<string, unknown>
   const patch: Record<string, unknown> = {}
-  if (typeof d.swipes !== 'number') patch.swipes = DAILY_SWIPES
-  if (typeof d.superSwipes !== 'number') patch.superSwipes = 0
-  if (typeof d.appBonusGranted !== 'boolean') patch.appBonusGranted = false
+  // Balances are backfilled by the claimDailySwipes function; clients cannot write them.
   if (typeof d.hasShop !== 'boolean') patch.hasShop = d.role === 'vendor'
   if (!Array.isArray(d.interests)) patch.interests = []
-  if (d.lastDailyGrant === undefined) patch.lastDailyGrant = typeof d.swipes === 'number' ? null : todayKey()
   if (Object.keys(patch).length === 0) return false
   await updateDoc(refs.user(uid), patch)
   return true
 }
 
-/** First login inside the Android app gives 2 super swipes. */
-export async function grantAppBonus(profile: UserProfile): Promise<boolean> {
-  if (profile.appBonusGranted) return false
-  await updateDoc(refs.user(profile.uid), { superSwipes: profile.superSwipes + APP_BONUS_SUPER, appBonusGranted: true })
-  return true
+/** First login inside the Android app gives 2 super swipes, once per account (server side). */
+export async function grantAppBonus(_profile?: UserProfile): Promise<boolean> {
+  return (await call<Record<string, never>, { granted: boolean }>('claimAppBonus')({})).granted
 }
 
-/** Purchase: records the transaction (including optional Razorpay paymentId) and credits balance. */
-export async function purchase(uid: string, kind: PurchaseKind, qty: number, amount: number, target?: { shopId?: string; decorationId?: string; paymentId?: string }) {
-  const batch = writeBatch(db)
-  batch.set(doc(refs.purchases()), { uid, kind, qty, amount, ...target, createdAt: serverTimestamp() })
-  if (kind === 'swipes') batch.update(refs.user(uid), { swipes: increment(qty) })
-  if (kind === 'superSwipes') batch.update(refs.user(uid), { superSwipes: increment(qty) })
-  if (kind === 'tokens') batch.update(refs.vendor(uid), { tokens: increment(qty) })
-  if (kind === 'autoMatch' && target?.shopId) {
-    const until = Timestamp.fromMillis(Date.now() + qty * 24 * 3600 * 1000)
-    batch.update(refs.shop(target.shopId), { autoMatchUntil: until })
-  }
-  if (kind === 'decoration' && target?.shopId && target.decorationId) {
-    const snap = await getDoc(refs.shop(target.shopId))
-    const owned = ((snap.data()?.decorations as string[] | undefined) ?? []).concat(target.decorationId)
-    batch.update(refs.shop(target.shopId), { decorations: [...new Set(owned)] })
-  }
-  await batch.commit()
+export interface OrderInfo {
+  orderId: string
+  keyId?: string
+  amount: number
+  amountPaise?: number
+  currency?: string
+  description: string
+  simulated?: boolean
 }
+
+/** Step 1 of a purchase: the server prices the item and opens a Razorpay order. */
+export const createOrder = (item: PurchaseItem) => call<{ item: PurchaseItem }, OrderInfo>('createOrder')({ item })
+
+/** Step 2: the server checks the payment with Razorpay, then credits the purchase exactly once. */
+export const verifyPayment = (data: { orderId: string; paymentId?: string; signature?: string }) =>
+  call<typeof data, { credited: boolean; already: boolean }>('verifyPayment')(data)
+
+/** Ask for the parent/guardian confirmation email again. */
+export const resendGuardianEmail = () => call<Record<string, never>, { sent: boolean }>('resendGuardianEmail')({})
 
 // ---------- vendors (owner profiles) ----------
 
@@ -455,85 +486,31 @@ function matchData(buyer: UserProfile, product: Product, type: LikeType, shop: S
 
 export type LikeOutcome = { kind: 'matched'; matchId: string } | { kind: 'pending'; likeId: string }
 
-/** Writes the claim on the product and the seller's notification into an in-progress super-swipe batch. */
-function claimInBatch(batch: ReturnType<typeof writeBatch>, buyer: UserProfile, product: Product, likeId: string) {
-  batch.update(refs.product(product.id), { claimedBy: buyer.uid, claimedByName: buyer.displayName, claimedAt: serverTimestamp(), updatedAt: serverTimestamp() })
-  batch.set(doc(refs.notifications(product.vendorId)), {
-    type: 'superswipe',
-    matchId: likeId,
-    productId: product.id,
-    title: product.title,
-    body: `${buyer.displayName} super swiped ${product.title}. It is reserved for them; the chat is open.`,
-    read: false,
-    createdAt: serverTimestamp(),
-    sentAt: Date.now(),
-  })
-}
-
 /**
- * Right swipe or super swipe. Spends the balance, writes the swipe + like, and
- * creates the match immediately for super swipes or when the shop's auto-matcher is on.
+ * Right swipe or super swipe. The server spends the balance and writes the like, plus the
+ * match for super swipes or auto-matching shops, in one transaction.
  */
 export async function recordLike(buyer: UserProfile, product: Product, type: LikeType): Promise<LikeOutcome> {
   if (type === 'swipe' && product.superOnly) throw new Error('This product only accepts super swipes.')
   if (type === 'swipe' && buyer.swipes <= 0) throw new Error('No swipes left.')
   if (type === 'super' && buyer.superSwipes <= 0) throw new Error('No super swipes left.')
-  if (product.claimedBy && product.claimedBy !== buyer.uid) throw new Error('Someone already claimed this product with a super swipe.')
-  const shop = product.shopId ? await getShop(product.shopId) : null
-  const instant = type === 'super' || autoMatchActive(shop)
-  const clientTs = Date.now()
-  const likeId = likeIdFor(buyer.uid, product.id)
-  const batch = writeBatch(db)
-  batch.set(refs.swipe(buyer.uid, product.id), { direction: 'right', type, clientTs, createdAt: serverTimestamp() })
-  batch.set(refs.like(likeId), {
-    buyerUid: buyer.uid,
-    buyerName: buyer.displayName,
-    vendorId: product.vendorId,
-    shopId: product.shopId,
-    productId: product.id,
-    productTitle: product.title,
-    productImage: product.imageUrls[0] ?? null,
-    type,
-    status: instant ? 'accepted' : 'pending',
-    createdAt: serverTimestamp(),
-    decidedAt: instant ? serverTimestamp() : null,
-  })
-  // Absolute values (not increment) so profiles that predate the balances cannot go negative.
-  batch.update(refs.user(buyer.uid), type === 'swipe' ? { swipes: Math.max(0, buyer.swipes - 1) } : { superSwipes: Math.max(0, buyer.superSwipes - 1) })
-  if (instant) batch.set(refs.match(likeId), matchData(buyer, product, type, shop, clientTs))
-  if (type === 'super') claimInBatch(batch, buyer, product, likeId)
-  await batch.commit()
-  return instant ? { kind: 'matched', matchId: likeId } : { kind: 'pending', likeId }
+  return call<{ productId: string; type: LikeType }, LikeOutcome>('swipe')({ productId: product.id, type })
+}
+
+/** A pending like becomes a super swipe: the match opens now and the regular swipe comes back. */
+export async function upgradeLikeToSuper(buyer: UserProfile, product: Product): Promise<LikeOutcome> {
+  if (buyer.superSwipes <= 0) throw new Error('No super swipes left.')
+  return call<{ productId: string }, LikeOutcome>('upgradeToSuper')({ productId: product.id })
 }
 
 /**
- * Buyer turns a pending like into a super swipe: the match opens now, the super swipe is
- * spent and the regular swipe that was used is refunded.
+ * Vendor accepts a pending like: the match (and chat) is created.
+ * Uses only the name stored on the like; sellers cannot read shoppers' profiles.
  */
-export async function upgradeLikeToSuper(buyer: UserProfile, product: Product): Promise<LikeOutcome> {
-  if (buyer.superSwipes <= 0) throw new Error('No super swipes left.')
-  const likeId = likeIdFor(buyer.uid, product.id)
-  const existing = await getDoc(refs.like(likeId))
-  if (!existing.exists()) return recordLike(buyer, product, 'super')
-  const like = existing.data() as Like
-  if (like.status === 'accepted') return { kind: 'matched', matchId: likeId }
-  if (like.status !== 'pending' || like.type !== 'swipe') throw new Error('This like can no longer be upgraded.')
-  if (product.claimedBy && product.claimedBy !== buyer.uid) throw new Error('Someone already claimed this product with a super swipe.')
-  const shop = product.shopId ? await getShop(product.shopId) : null
-  const batch = writeBatch(db)
-  batch.update(refs.like(likeId), { type: 'super', status: 'accepted', decidedAt: serverTimestamp() })
-  batch.set(refs.match(likeId), matchData(buyer, product, 'super', shop, Date.now()))
-  batch.update(refs.user(buyer.uid), { superSwipes: Math.max(0, buyer.superSwipes - 1), swipes: buyer.swipes + 1 })
-  claimInBatch(batch, buyer, product, likeId)
-  await batch.commit()
-  return { kind: 'matched', matchId: likeId }
-}
-
-/** Vendor accepts a pending like: the match (and chat) is created. */
 export async function acceptLike(like: Like, vendor: Vendor): Promise<string> {
-  const [product, shop, buyer] = await Promise.all([getProduct(like.productId), getShop(like.shopId), getProfile(like.buyerUid)])
+  const [product, shop] = await Promise.all([getProduct(like.productId), getShop(like.shopId)])
   if (!product) throw new Error('Product no longer exists')
-  const buyerProfile: UserProfile = buyer ?? { uid: like.buyerUid, role: 'buyer', displayName: like.buyerName, avatarUrl: null, swipes: 0, superSwipes: 0, lastDailyGrant: null, appBonusGranted: false, hasShop: false, createdAt: null }
+  const buyerProfile: UserProfile = { uid: like.buyerUid, role: 'buyer', displayName: like.buyerName, avatarUrl: null, swipes: 0, superSwipes: 0, lastDailyGrant: null, appBonusGranted: false, hasShop: false, createdAt: null }
   const batch = writeBatch(db)
   batch.update(refs.like(like.id), { status: 'accepted', decidedAt: serverTimestamp() })
   batch.set(refs.match(like.id), { ...matchData(buyerProfile, product, like.type, shop, Date.now()), vendorName: vendor.ownerName })
@@ -549,6 +526,13 @@ export async function acceptLike(like: Like, vendor: Vendor): Promise<string> {
   })
   await batch.commit()
   return like.id
+}
+
+/** Seller gives a super swipe back (refund policy). Runs on the server; once per super swipe. */
+export async function refundSuperSwipe(like: Like, _product: Product | null | undefined, reason: string) {
+  if (like.type !== 'super' || like.status !== 'accepted') throw new Error('Only accepted super swipes can be refunded.')
+  if (like.refunded) throw new Error('This super swipe was already refunded.')
+  await call<{ likeId: string; reason: string }, { refunded: boolean }>('refundSuperSwipe')({ likeId: like.id, reason })
 }
 
 export async function declineLike(like: Like) {
@@ -690,6 +674,92 @@ export function ratingSummary(reviews: Review[]) {
   if (!reviews.length) return { avg: null as number | null, count: 0 }
   const sum = reviews.reduce((a, r) => a + r.rating, 0)
   return { avg: Math.round((sum / reviews.length) * 10) / 10, count: reviews.length }
+}
+
+// ---------- support tickets ----------
+
+export interface NewTicket {
+  category: TicketCategory
+  subject: string
+  body: string
+  relatedLikeId?: string | null
+  relatedProductTitle?: string | null
+}
+
+/** Opens a support conversation with its first message. The assistant replies from a Cloud Function. */
+export async function createTicket(profile: UserProfile, t: NewTicket): Promise<string> {
+  const ref = doc(refs.tickets())
+  const batch = writeBatch(db)
+  batch.set(ref, {
+    uid: profile.uid,
+    userName: profile.displayName,
+    role: profile.role,
+    category: t.category,
+    subject: t.subject.trim().slice(0, 120),
+    relatedLikeId: t.relatedLikeId ?? null,
+    relatedProductTitle: t.relatedProductTitle ?? null,
+    status: 'open',
+    resolvedBy: null,
+    disputed: false,
+    aiConsent: true,
+    assistantTyping: false,
+    escalatedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    lastMessageAt: serverTimestamp(),
+  })
+  batch.set(doc(refs.ticketMessages(ref.id)), { sender: 'customer', body: t.body.trim().slice(0, 2000), clientTs: Date.now(), createdAt: serverTimestamp() })
+  await batch.commit()
+  return ref.id
+}
+
+export function listenMyTickets(uid: string, cb: (t: SupportTicket[]) => void, onError?: (e: Error) => void): Unsubscribe {
+  const q = query(refs.tickets(), where('uid', '==', uid), orderBy('createdAt', 'desc'), limit(50))
+  return onSnapshot(q, (snap) => cb(snap.docs.map((d) => fromQuerySnap<SupportTicket>(d))), (e) => onError?.(e))
+}
+
+export function listenTicket(id: string, cb: (t: SupportTicket | null) => void, onError?: (e: Error) => void): Unsubscribe {
+  return onSnapshot(refs.ticket(id), (snap) => cb(fromSnap<SupportTicket>(snap)), (e) => onError?.(e))
+}
+
+export function listenTicketMessages(id: string, cb: (m: SupportMessage[]) => void, onError?: (e: Error) => void): Unsubscribe {
+  const q = query(refs.ticketMessages(id), orderBy('createdAt', 'asc'))
+  return onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => cb(snap.docs.map((d) => ({ ...fromQuerySnap<SupportMessage>(d), pending: d.metadata.hasPendingWrites }))),
+    (e) => onError?.(e),
+  )
+}
+
+export async function sendTicketMessage(ticketId: string, body: string) {
+  await setDoc(doc(refs.ticketMessages(ticketId)), { sender: 'customer', body: body.trim().slice(0, 2000), clientTs: Date.now(), createdAt: serverTimestamp() })
+}
+
+/** The customer says their issue is sorted. */
+export async function resolveTicket(ticketId: string) {
+  await updateDoc(refs.ticket(ticketId), { status: 'resolved', resolvedBy: 'customer', resolvedAt: serverTimestamp(), updatedAt: serverTimestamp() })
+}
+
+/** The assistant marked it resolved but it is not: reopen and send it to the team by email (Cloud Function). */
+export async function disputeTicketResolution(ticketId: string) {
+  await updateDoc(refs.ticket(ticketId), { status: 'escalated', disputed: true, disputedAt: serverTimestamp(), updatedAt: serverTimestamp() })
+}
+
+// ---------- reports ----------
+
+/** One report per person per thing; the Window team is emailed and 3 reports hide a product. */
+export async function createReport(reporterUid: string, target: { type: ReportTarget; id: string; label: string }, reason: ReportReason, details: string) {
+  await setDoc(doc(db, 'reports', reportIdFor(reporterUid, target.type, target.id)), {
+    reporterUid,
+    targetType: target.type,
+    targetId: target.id,
+    targetLabel: target.label.slice(0, 120),
+    reason,
+    details: details.trim().slice(0, 1000),
+    status: 'open',
+    createdAt: serverTimestamp(),
+  })
 }
 
 export { matchIdFor }

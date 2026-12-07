@@ -17,7 +17,19 @@ export function useReviews(by: { productId: string } | { vendorId: string }) {
 }
 
 export function ReviewList({ reviews, showProduct }: { reviews: Review[] | null; showProduct?: boolean }) {
-  if (reviews === null) return <p className="text-sm text-pencil-gray">Loading reviews…</p>
+  if (reviews === null)
+    return (
+      <div role="status" className="space-y-3">
+        <span className="sr-only">Loading reviews…</span>
+        {[0, 1].map((i) => (
+          <div key={i} aria-hidden="true" className="space-y-2 rounded-2xl border-2 border-faded-gray bg-white p-3">
+            <div className="skeleton h-4 w-1/3 rounded" />
+            <div className="skeleton h-3 w-24 rounded" />
+            <div className="skeleton h-3 w-5/6 rounded" />
+          </div>
+        ))}
+      </div>
+    )
   if (reviews.length === 0) return <p className="text-sm text-pencil-gray">No reviews yet.</p>
   return (
     <ul className="space-y-3">

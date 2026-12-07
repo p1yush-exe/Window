@@ -5,12 +5,20 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import { getDoc, updateDoc } from 'firebase/firestore'
 import { auth } from '@/lib/firebase'
 import {
   acceptLike, createProduct, createProfile, createShop, createVendor, fetchLocalProducts, getMatch, getProduct, getProfile, getReview, getShop, getVendor,
-  listenMessages, listenNotifications, listenVendorLikes, loadSwipedIds, markMatchRead, purchase, recordLike, recordPass, sendMessage, setAvailability, upsertReview,
+  createOrder, listenMessages, listenNotifications, listenVendorLikes, loadSwipedIds, markMatchRead, recordLike, recordPass, refs, refundSuperSwipe, sendMessage, setAvailability, upsertReview, verifyPayment,
 } from '@/lib/db'
-import { likeIdFor, type AppNotification, type Like, type Message, type Product, type Shop, type UserProfile, type Vendor } from '@/lib/types'
+import { likeIdFor, type AppNotification, type Like, type Message, type Product, type PurchaseItem, type Shop, type UserProfile, type Vendor } from '@/lib/types'
+
+/** Buy through the server (simulated payments in the emulator). */
+async function buyOnServer(item: PurchaseItem) {
+  const order = await createOrder(item)
+  expect(order.simulated).toBe(true)
+  return verifyPayment({ orderId: order.orderId })
+}
 
 const run = Date.now().toString(36)
 const PASSWORD = 'window123'
@@ -110,7 +118,9 @@ describe('Window end-to-end', () => {
   })
 
   it('a super swipe claims a super-only product instantly and spends a super swipe', async () => {
-    await purchase(buyerUid, 'superSwipes', 5, 350)
+    // Clients cannot give themselves balance; only a verified (here: simulated) payment can.
+    await expect(updateDoc(refs.user(buyerUid), { superSwipes: 99 })).rejects.toThrow()
+    expect((await buyOnServer({ kind: 'superSwipes', qty: 5 })).credited).toBe(true)
     await refreshBuyer()
     expect(buyer.superSwipes).toBe(5)
     const outcome = await recordLike(buyer, superProduct, 'super')
@@ -124,13 +134,20 @@ describe('Window end-to-end', () => {
     await as(vendorEmail)
     const notes = await waitFor<AppNotification[]>((cb) => listenNotifications(vendorUid, cb), (n) => n.some((x) => x.type === 'superswipe'))
     expect(notes.find((x) => x.type === 'superswipe')!.productId).toBe(superProduct.id)
+    // The seller can't sell it after all: they refund the super swipe, once.
+    const likeId = likeIdFor(buyerUid, superProduct.id)
+    const like = { id: likeId, ...(await getDoc(refs.like(likeId))).data() } as Like
+    await refundSuperSwipe(like, claimed, 'Sold offline already')
+    await expect(refundSuperSwipe({ ...like, refunded: false }, claimed, 'again')).rejects.toThrow(/already/)
+    expect((await getProduct(superProduct.id))!.claimedBy).toBeNull()
     await as(buyerEmail)
     await refreshBuyer()
+    expect(buyer.superSwipes).toBe(5)
   })
 
   it('auto-matcher makes plain swipes match instantly', async () => {
     await as(vendorEmail)
-    await purchase(vendorUid, 'autoMatch', 1, 99.99, { shopId: shop.id })
+    expect((await buyOnServer({ kind: 'autoMatch', shopId: shop.id })).credited).toBe(true)
     const third = await createProduct((await getVendor(vendorUid))!, (await getShop(shop.id))!, { title: `E2E Auto ${run}`, description: '', tags: ['shirt'], priceMin: null, priceMax: null, currency: 'INR', imageUrls: [], availability: 'in_stock', paymentModes: ['cash'], superOnly: false })
     await as(buyerEmail)
     await refreshBuyer()

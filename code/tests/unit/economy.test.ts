@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countWords, newProductCode, SUPER_BUNDLES, SWIPE_BUNDLES, TOKEN_BUNDLES, todayKey } from '@/lib/types'
+import { AUTO_MATCH_PRICE_PER_DAY, countWords, fullAccess, newProductCode, priceFor, SUPER_BUNDLES, SWIPE_BUNDLES, TOKEN_BUNDLES, todayKey } from '@/lib/types'
 
 describe('product codes and words', () => {
   it('generates WN- codes of six safe characters', () => {
@@ -16,16 +16,35 @@ describe('product codes and words', () => {
   })
 })
 
-describe('bundle pricing from the spec', () => {
+describe('bundle pricing', () => {
   it('swipes', () => {
-    expect(SWIPE_BUNDLES.map((b) => [b.qty, b.listPrice, b.price])).toEqual([[10, 444, 350], [15, 1111, 950], [25, 1333, 1200]])
+    expect(SWIPE_BUNDLES.map((b) => [b.qty, b.price])).toEqual([[10, 350], [15, 950], [25, 1200]])
   })
   it('super swipes', () => {
-    expect(SUPER_BUNDLES.map((b) => [b.qty, b.listPrice, b.price])).toEqual([[5, 444, 350], [10, 1111, 950], [15, 1333, 1200]])
+    expect(SUPER_BUNDLES.map((b) => [b.qty, b.price])).toEqual([[5, 350], [10, 950], [15, 1200]])
   })
   it('tokens', () => {
-    expect(TOKEN_BUNDLES[0]).toEqual({ qty: 5, listPrice: 512.34, price: 499.99 })
-    expect(TOKEN_BUNDLES[1]).toEqual({ qty: 10, listPrice: 1015.56, price: 999.99 })
-    for (const b of TOKEN_BUNDLES) expect(b.price).toBeLessThan(b.listPrice)
+    expect(TOKEN_BUNDLES.map((b) => [b.qty, b.price])).toEqual([[5, 499.99], [10, 999.99], [15, 1499.99], [20, 1999.99]])
+  })
+})
+
+describe('server-side prices', () => {
+  it('prices only things that are for sale, from the catalogue', () => {
+    expect(priceFor({ kind: 'swipes', qty: 10 })).toEqual({ amount: 350, qty: 10, description: '10 swipes' })
+    expect(priceFor({ kind: 'superSwipes', qty: 7 })).toBeNull()
+    expect(priceFor({ kind: 'tokens', qty: 5 })?.amount).toBe(499.99)
+    expect(priceFor({ kind: 'autoMatch', shopId: 's' })?.amount).toBe(AUTO_MATCH_PRICE_PER_DAY)
+    expect(priceFor({ kind: 'decoration', shopId: 's', decorationId: 'frame-lime' })?.amount).toBe(149)
+    expect(priceFor({ kind: 'decoration', shopId: 's', decorationId: 'free-stuff' })).toBeNull()
+  })
+})
+
+describe('teen access', () => {
+  it('adults and confirmed teens have full access; pending teens do not', () => {
+    expect(fullAccess({ ageGroup: 'adult', guardianStatus: 'not_needed' })).toBe(true)
+    expect(fullAccess({})).toBe(true)
+    expect(fullAccess({ ageGroup: 'teen', guardianStatus: 'pending' })).toBe(false)
+    expect(fullAccess({ ageGroup: 'teen', guardianStatus: 'verified' })).toBe(true)
+    expect(fullAccess(null)).toBe(false)
   })
 })

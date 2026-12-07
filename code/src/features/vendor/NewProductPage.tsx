@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
-import { Button, ErrorBanner, FullPageSpinner, PageHeader } from '@/components/ui'
+import { useNavigate, useSearchParams } from 'react-router'
+import { Button, ErrorBanner, PageHeader, LinkButton, Spinner } from '@/components/ui'
+import { FormSkeleton } from '@/components/Skeleton'
 import { Camera, Check, ICON, Ticket } from '@/components/icons'
 import { CameraCapture } from '@/components/CameraCapture'
 import { ImageCropper } from '@/components/ImageCropper'
@@ -35,7 +36,7 @@ export function NewProductPage() {
     return () => URL.revokeObjectURL(url)
   }, [photo])
 
-  if (vendor === undefined || shops === null) return <FullPageSpinner />
+  if (vendor === undefined || shops === null) return <FormSkeleton label="the product form" />
   if (!vendor) return <ErrorBanner message="Seller profile missing. Open Profile to fix it." />
   const left = uploadsLeft(vendor)
 
@@ -69,13 +70,13 @@ export function NewProductPage() {
       <div className="px-4">
         <PageHeader eyebrow="Add product" title="No uploads left" subtitle="1 token = 10 product uploads" />
         <p className="text-[15px] text-pencil-gray">Buy upload tokens in Shop management to keep listing.</p>
-        <Link to="/vendor/shop" className="mt-4 inline-block"><Button><Ticket {...ICON} /> Get tokens</Button></Link>
+        <LinkButton to="/vendor/shop" className="mt-4"><Ticket {...ICON} /> Get tokens</LinkButton>
       </div>
     )
   }
 
   if (stage === 'capture') return <CameraCapture onCapture={(b) => void captured(b)} onCancel={() => navigate('/vendor/home')} />
-  if (stage === 'processing') return <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black text-white"><FullPageSpinner /><p className="text-[14px] font-bold uppercase">Preparing photo…</p></div>
+  if (stage === 'processing') return <div role="status" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-night-ink text-white"><Spinner className="h-8 w-8" /><p className="text-[14px] font-bold uppercase">Preparing photo…</p></div>
   if (stage === 'crop' && raw) return <ImageCropper blob={raw} onDone={(b) => { setPhoto(b); setStage('form') }} onCancel={() => setStage('capture')} />
 
   if (stage === 'done' && result) {
@@ -87,7 +88,7 @@ export function NewProductPage() {
         <p className="font-mono text-[12px] text-pencil-gray uppercase">{left - 1} uploads left</p>
         <div className="mt-4 flex gap-2">
           <Button onClick={() => { setStage('capture'); setPhoto(null); setRaw(null); setResult(null) }}><Camera {...ICON} /> Add another</Button>
-          <Link to={`/product/${result.id}`}><Button variant="secondary"><Check {...ICON} /> View</Button></Link>
+          <LinkButton to={`/product/${result.id}`} variant="secondary"><Check {...ICON} /> View</LinkButton>
         </div>
       </div>
     )

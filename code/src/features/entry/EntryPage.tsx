@@ -8,7 +8,7 @@ export function EntryPage() {
     navigate(mode === 'shopper' ? '/shopper/setup' : '/vendor', { replace: true })
   }
   return (
-    <div className="flex min-h-dvh flex-col bg-white px-5 pt-safe pb-safe">
+    <div className="flex min-h-dvh flex-col bg-canvas px-5 pt-safe pb-safe">
       <header className="flex items-center justify-between py-4">
         <span className="font-mono text-[13px] tracking-[0.053em] text-charcoal uppercase">Window</span>
       </header>
@@ -24,14 +24,14 @@ export function EntryPage() {
           <button
             type="button"
             onClick={() => choose('shopper')}
-            className="flex items-center justify-between rounded bg-eager-green px-[18px] py-[14px] font-mono text-[14px] tracking-[0.053em] text-white uppercase hover:bg-eager-green-deep sm:min-w-56"
+            className="flex items-center justify-between rounded bg-teal px-[18px] py-[14px] font-mono text-[14px] tracking-[0.053em] text-white uppercase hover:bg-teal-deep sm:min-w-56"
           >
             I'm shopping <span>→</span>
           </button>
           <button
             type="button"
             onClick={() => choose('vendor')}
-            className="flex items-center justify-between rounded border-2 border-faded-gray px-[18px] py-[14px] font-mono text-[14px] tracking-[0.053em] text-charcoal uppercase hover:border-charcoal sm:min-w-56"
+            className="flex items-center justify-between rounded border-2 border-faded-gray px-[18px] py-[14px] font-mono text-[14px] tracking-[0.053em] text-charcoal uppercase hover:border-charcoal sm:min-w-56 bg-white"
           >
             I'm a seller <span>→</span>
           </button>

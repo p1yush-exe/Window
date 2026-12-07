@@ -11,15 +11,18 @@ import { fileURLToPath } from 'node:url'
 import { initializeApp } from 'firebase/app'
 import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth'
 import { connectFirestoreEmulator, doc, getDoc, getFirestore, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore'
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions'
 import { geohashForLocation } from 'geofire-common'
 
 const env = (k: string, fallback = '') => process.env[k] ?? fallback
 const app = initializeApp({ apiKey: env('VITE_FIREBASE_API_KEY', 'demo-key'), authDomain: env('VITE_FIREBASE_AUTH_DOMAIN', 'localhost'), projectId: env('VITE_FIREBASE_PROJECT_ID', 'window-dev'), appId: env('VITE_FIREBASE_APP_ID', 'demo') })
 const auth = getAuth(app)
 const db = getFirestore(app)
+const functions = getFunctions(app, env('VITE_FUNCTIONS_REGION', 'asia-south1'))
 if (env('VITE_USE_EMULATOR') === 'true') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
   connectFirestoreEmulator(db, '127.0.0.1', 8080)
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001)
 }
 
 export const DEMO_PASSWORD = 'window123'
@@ -32,8 +35,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const { vendors } = JSON.parse(readFileSync(path.join(here, 'catalog.json'), 'utf8')) as { vendors: SeedVendor[] }
 const imagesPath = path.join(here, 'seed-images.json')
 const images: Record<string, string[]> = existsSync(imagesPath) ? JSON.parse(readFileSync(imagesPath, 'utf8')) : {}
-const placeholder = (label: string) => `https://placehold.co/640x854/1c1d15/ebfc72/png?text=${encodeURIComponent(label.slice(0, 40))}&font=jetbrains-mono`
-const imageUrls = (p: SeedProduct) => (images[p.slug]?.length ? images[p.slug]! : [placeholder(p.title)])
+// No third-party placeholder service: products without a photo show the app's text filler.
+const imageUrls = (p: SeedProduct) => (images[p.slug]?.length ? images[p.slug]! : [])
 const code = (slug: string) => 'WN-' + slug.toUpperCase().replace(/[^A-Z0-9]/g, '').padEnd(6, 'X').slice(0, 6)
 
 async function signInOrCreate(email: string) {
@@ -48,44 +51,38 @@ async function seedVendor(v: SeedVendor, vendorIndex: number) {
   const user = await signInOrCreate(v.email)
   const uid = user.uid
   const shopId = `shop-${uid.slice(0, 8)}`
+  // Everything below goes through the same security rules as the app: new profiles start
+  // with the free balances only, and each listing spends one upload.
   if (!(await getDoc(doc(db, 'users', uid))).exists()) {
-    await setDoc(doc(db, 'users', uid), { role: 'vendor', displayName: v.owner, username: v.owner.toLowerCase().replace(/[^a-z0-9]/g, ''), email: v.email, phone: v.ownerPhone, avatarUrl: null, location: null, interests: [], swipes: 5, superSwipes: 2, lastDailyGrant: null, appBonusGranted: false, hasShop: true, createdAt: serverTimestamp() })
-  } else {
-    const cur = (await getDoc(doc(db, 'users', uid))).data() ?? {}
-    await setDoc(doc(db, 'users', uid), { hasShop: true, swipes: cur.swipes ?? 5, superSwipes: cur.superSwipes ?? 2, lastDailyGrant: cur.lastDailyGrant ?? null, appBonusGranted: cur.appBonusGranted ?? false }, { merge: true })
+    await setDoc(doc(db, 'users', uid), { role: 'vendor', displayName: v.owner, username: v.owner.toLowerCase().replace(/[^a-z0-9]/g, ''), email: v.email, avatarUrl: null, location: null, interests: [], swipes: 5, superSwipes: 0, lastDailyGrant: null, appBonusGranted: false, hasShop: true, ageGroup: 'adult', guardianStatus: 'not_needed', guardianEmail: null, createdAt: serverTimestamp() })
   }
-  const existingVendor = await getDoc(doc(db, 'vendors', uid))
-  await setDoc(
-    doc(db, 'vendors', uid),
-    {
+  if (!(await getDoc(doc(db, 'vendors', uid))).exists()) {
+    await setDoc(doc(db, 'vendors', uid), {
       ownerUid: uid, ownerName: v.owner, ownerPhone: v.ownerPhone, ownerEmail: v.email, phoneVerified: true, emailVerified: true,
-      verified: existingVendor.exists() ? (existingVendor.data()!.verified ?? false) : false,
-      tokens: existingVendor.exists() ? (existingVendor.data()!.tokens ?? 3) : 3,
-      uploadsRemaining: existingVendor.exists() ? (existingVendor.data()!.uploadsRemaining ?? 0) : 0,
-      paymentIds: { upi: `${v.owner.split(' ')[0]!.toLowerCase()}@upi`, bank: '' }, primaryShopId: shopId, createdAt: serverTimestamp(),
-    },
-    { merge: true },
-  )
-  const storefront = (images[v.products[0]!.slug] ?? [])[0] ?? placeholder(v.name)
+      verified: false, tokens: 1, uploadsRemaining: 0, paymentIds: { upi: '', bank: '' }, primaryShopId: shopId, createdAt: serverTimestamp(),
+    })
+  }
+  const storefront = (images[v.products[0]!.slug] ?? [])[0] ?? null
   const area = v.location.address.split(',')[0]!.trim()
-  const existingShop = await getDoc(doc(db, 'shops', shopId))
-  await setDoc(
-    doc(db, 'shops', shopId),
-    {
+  if (!(await getDoc(doc(db, 'shops', shopId))).exists()) {
+    await setDoc(doc(db, 'shops', shopId), {
       ownerUid: uid, name: v.name, description: v.description, tags: v.tags, website: v.website, storefrontUrl: storefront, logoUrl: null,
-      location: { ...v.location, area }, autoMessage: v.autoMessage,
-      autoMatchUntil: existingShop.exists() ? (existingShop.data()!.autoMatchUntil ?? null) : null,
-      theme: existingShop.exists() ? (existingShop.data()!.theme ?? { frame: 'none', badge: null }) : { frame: 'none', badge: null },
-      decorations: existingShop.exists() ? (existingShop.data()!.decorations ?? []) : [],
+      location: { ...v.location, area }, autoMessage: v.autoMessage, autoMatchUntil: null, theme: { frame: 'none', badge: null }, decorations: [],
       createdAt: serverTimestamp(),
-    },
-    { merge: true },
-  )
-  const batch = writeBatch(db)
-  v.products.forEach((p, i) => {
+    })
+  }
+  let added = 0
+  for (const [i, p] of v.products.entries()) {
     const id = `${uid.slice(0, 6)}-${p.slug}`
+    if ((await getDoc(doc(db, 'products', id))).exists()) continue
+    const vendor = (await getDoc(doc(db, 'vendors', uid))).data()!
+    if (vendor.uploadsRemaining + vendor.tokens * 10 <= 0) {
+      console.warn(`  ! ${v.name}: out of uploads, skipping ${p.slug}`)
+      break
+    }
     const lat = v.location.lat + Math.sin(i * 1.7) * 0.003
     const lng = v.location.lng + Math.cos(i * 1.3) * 0.003
+    const batch = writeBatch(db)
     batch.set(doc(db, 'products', id), {
       productCode: code(p.slug), vendorId: uid, vendorName: v.owner, shopId, shopName: v.name,
       title: p.title, description: p.description, tags: p.tags, category: p.tags[0] ?? 'other',
@@ -94,9 +91,11 @@ async function seedVendor(v: SeedVendor, vendorIndex: number) {
       lat, lng, geohash: geohashForLocation([lat, lng]), area, vendorTags: v.tags,
       createdAt: new Date(Date.now() - (i * 4 + vendorIndex) * 3_600_000), updatedAt: serverTimestamp(),
     })
-  })
-  await batch.commit()
-  console.log(`✔ ${v.name} (${v.email}): ${v.products.length} products`)
+    batch.update(doc(db, 'vendors', uid), vendor.uploadsRemaining > 0 ? { uploadsRemaining: vendor.uploadsRemaining - 1 } : { tokens: vendor.tokens - 1, uploadsRemaining: 9 })
+    await batch.commit()
+    added++
+  }
+  console.log(`✔ ${v.name} (${v.email}): ${added} new products`)
   await signOut(auth)
 }
 
@@ -104,10 +103,17 @@ async function seedBuyer() {
   const user = await signInOrCreate('buyer@window.demo')
   if (!(await getDoc(doc(db, 'users', user.uid))).exists()) {
     await setDoc(doc(db, 'users', user.uid), {
-      role: 'buyer', displayName: 'Demo Shopper', username: 'demoshopper', email: 'buyer@window.demo', phone: '9876500000', avatarUrl: null,
-      location: { lat: 30.3398, lng: 76.3869, address: 'Thapar Institute, Patiala, Punjab', area: 'Thapar Institute' },
-      interests: ['clothing', 'shoes', 'interior'], swipes: 5, superSwipes: 2, lastDailyGrant: null, appBonusGranted: false, hasShop: false, createdAt: serverTimestamp(),
+      role: 'buyer', displayName: 'Demo Shopper', username: 'demoshopper', email: 'buyer@window.demo', avatarUrl: null,
+      location: { lat: 30.34, lng: 76.39, address: 'Thapar Institute', area: 'Thapar Institute' },
+      interests: ['clothing', 'shoes', 'interior'], swipes: 5, superSwipes: 0, lastDailyGrant: null, appBonusGranted: false, hasShop: false,
+      ageGroup: 'adult', guardianStatus: 'not_needed', guardianEmail: null, createdAt: serverTimestamp(),
     })
+  }
+  // Balances only change on the server: claim the app bonus (2 super swipes) like the app does.
+  try {
+    await httpsCallable(functions, 'claimAppBonus')({})
+  } catch (e) {
+    console.warn('  ! could not claim the app bonus (are the Functions running?):', e instanceof Error ? e.message : e)
   }
   console.log('✔ buyer@window.demo')
   await signOut(auth)

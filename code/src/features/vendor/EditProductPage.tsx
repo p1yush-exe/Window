@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Button, ErrorBanner, FullPageSpinner, PageHeader } from '@/components/ui'
+import { Button, ErrorBanner, PageHeader } from '@/components/ui'
+import { FormSkeleton } from '@/components/Skeleton'
 import { Trash2, ICON } from '@/components/icons'
 import { useSession } from '@/features/auth/AuthProvider'
 import { deleteProduct, getProduct, updateProduct, type ProductInput } from '@/lib/db'
@@ -21,7 +22,7 @@ export function EditProductPage() {
     getProduct(productId).then(setProduct).catch(() => setProduct(null))
   }, [productId])
 
-  if (product === undefined || shops === null) return <FullPageSpinner />
+  if (product === undefined || shops === null) return <FormSkeleton label="product" />
   if (!product || product.vendorId !== profile.uid) return <ErrorBanner message="Product not found." />
 
   async function save(input: ProductInput) {

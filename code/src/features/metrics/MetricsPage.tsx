@@ -4,6 +4,7 @@ import { useSession } from '@/features/auth/AuthProvider'
 import { listenMatches } from '@/lib/db'
 import { median, toMillis } from '@/lib/format'
 import { telemetry, type MetricName } from '@/lib/telemetry'
+import { metricsAllowed } from '@/lib/consent'
 import type { Match } from '@/lib/types'
 
 const METRICS: Array<{ name: MetricName; label: string; target: number; desc: string }> = [
@@ -29,9 +30,9 @@ export function MetricsPage() {
     <div className="px-4 pt-4">
       <PageHeader
         title="Evaluation metrics"
-        subtitle="Measured on this device"
+        subtitle={metricsAllowed() ? 'Measured on this device' : 'Off: turn on speed measurements in Profile → Privacy & data'}
         right={
-          <Button variant="secondary" size="sm" onClick={() => { telemetry.clear(); setTick(tick + 1) }}>Reset</Button>
+          <Button variant="secondary" size="sm" onClick={() => { telemetry.clear(); setTick(tick + 1) }}>Clear measurements</Button>
         }
       />
       <div className="space-y-3">
@@ -43,7 +44,7 @@ export function MetricsPage() {
             <Card key={m.name} className="p-4">
               <div className="flex items-baseline justify-between">
                 <p className="font-semibold">{m.label}</p>
-                <p className={`text-xl font-bold ${med === null ? 'text-pencil-gray' : ok ? 'text-spark-blue' : 'text-charcoal'}`}>
+                <p className={`text-xl font-bold ${med === null ? 'text-pencil-gray' : ok ? 'text-link' : 'text-charcoal'}`}>
                   {med === null ? '—' : `${med} ms`}
                 </p>
               </div>

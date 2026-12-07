@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link, Navigate, Outlet } from 'react-router'
-import { Button, EmptyState, FullPageSpinner } from '@/components/ui'
+import { Navigate, Outlet } from 'react-router'
+import { Button, EmptyState, FullPageSpinner, LinkButton } from '@/components/ui'
 import { Lock } from '@/components/icons'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { LoginSheet } from '@/features/auth/LoginSheet'
@@ -10,8 +10,10 @@ import { isWeb } from '@/lib/platform'
 
 /** Root: pick the view the person last used; first-timers get the chooser. */
 export function RoleHome() {
-  const { profile, loading } = useAuth()
+  const { user, profile, loading } = useAuth()
   if (loading) return <FullPageSpinner />
+  // Signed in with Google but never agreed to the terms: finish the account first.
+  if (user && !profile) return <Navigate to="/onboarding" replace />
   const mode = getMode()
   if (mode === 'vendor' && profile?.hasShop) return <Navigate to="/vendor/home" replace />
   if (mode === 'vendor' && profile && !profile.hasShop) return <Navigate to="/vendor" replace />
@@ -40,9 +42,7 @@ export function RequireProfile() {
         action={
           <div className="flex gap-2">
             <Button onClick={() => setOpen(true)}>Log in or sign up</Button>
-            <Link to="/feed">
-              <Button variant="secondary">Keep browsing</Button>
-            </Link>
+            <LinkButton to="/feed" variant="secondary">Keep browsing</LinkButton>
           </div>
         }
       />

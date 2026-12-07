@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { AvailabilityBadge, Badge, Button, EmptyState, FullPageSpinner, ProductImage, Stars } from '@/components/ui'
+import { AvailabilityBadge, Badge, EmptyState, ProductImage, Stars, LinkButton } from '@/components/ui'
+import { DetailSkeleton } from '@/components/Skeleton'
+import { ReportButton } from '@/features/reports/ReportButton'
 import { ChevronLeft, HeartPlus, ICON, ICON_SM, Package } from '@/components/icons'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { priceRange } from '@/features/feed/SwipeCard'
@@ -24,22 +26,26 @@ export function ProductPage() {
     getMatch(matchIdFor(uid, productId)).then(setMatch).catch(() => setMatch(null))
   }, [uid, productId])
 
-  if (product === undefined) return <FullPageSpinner />
+  if (product === undefined) return <DetailSkeleton label="product" />
   if (!product) return <EmptyState icon={<Package size={28} strokeWidth={1.75} absoluteStrokeWidth />} title="Product not found" body="It may have been removed by the seller." />
   const summary = ratingSummary(reviews ?? [])
   const isOwner = product.vendorId === profile?.uid
+  if (product.moderation === 'hidden' && !isOwner)
+    return <EmptyState icon={<Package size={28} strokeWidth={1.75} absoluteStrokeWidth />} title="Listing under review" body="This listing was reported and is hidden while the Window team checks it." />
 
   return (
     <div className="pt-0 pb-6">
-      <div className="relative bg-[#f7f7f7]">
+      <div className="relative bg-canvas">
         <ProductImage src={product.imageUrls[active] ?? product.imageUrls[0]} alt={product.title} className="mx-auto aspect-[3/4] w-full max-w-md border-y border-charcoal" />
-        <button type="button" onClick={() => navigate(-1)} className="absolute top-3 left-3 flex h-9 w-9 items-center justify-center rounded border-2 border-faded-gray bg-white/90 text-charcoal" aria-label="Back">
+        <button type="button" onClick={() => navigate(-1)} className="absolute top-3 left-3 flex h-11 w-11 items-center justify-center rounded border-2 border-line bg-white text-charcoal" aria-label="Go back">
           <ChevronLeft {...ICON} />
         </button>
         {product.imageUrls.length > 1 && (
-          <div className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5">
+          <div className="absolute inset-x-0 bottom-1 flex justify-center gap-0.5" role="group" aria-label="Photos">
             {product.imageUrls.map((_, i) => (
-              <button key={i} onClick={() => setActive(i)} className={`h-1.5 ${i === active ? 'w-5 bg-eager-green' : 'w-1.5 bg-white/60'}`} aria-label={`Image ${i + 1}`} />
+              <button key={i} type="button" onClick={() => setActive(i)} aria-pressed={i === active} aria-label={`Photo ${i + 1} of ${product.imageUrls.length}`} className="flex h-6 min-w-6 items-center justify-center">
+                <span aria-hidden="true" className={`block h-1.5 rounded-full border border-night-ink/40 ${i === active ? 'w-5 bg-teal' : 'w-1.5 bg-white'}`} />
+              </button>
             ))}
           </div>
         )}
@@ -54,18 +60,23 @@ export function ProductPage() {
         <h1 className="text-[29px] leading-tight ">{product.title}</h1>
         <p className="mt-1 font-mono text-[18px] text-charcoal">{priceRange(product)}</p>
         <p className="font-mono text-[11px] text-pencil-gray uppercase">{product.paymentModes?.join(' · ') || 'ask the seller'}</p>
-        <Link to={`/shop/${product.shopId}`} className="mt-2 inline-block font-mono text-[12px] text-spark-blue uppercase underline">{product.shopName || product.vendorName}</Link>
+        <Link to={`/shop/${product.shopId}`} className="mt-2 inline-block py-1 font-mono text-[12px] text-link uppercase underline">Shop: {product.shopName || product.vendorName}</Link>
         {product.description && <p className="mt-3 text-[15px] leading-relaxed whitespace-pre-wrap text-charcoal">{product.description}</p>}
 
         <div className="mt-4 flex gap-2">
           {isOwner ? (
-            <Link to={`/vendor/product/${product.id}`} className="flex-1"><Button variant="secondary" className="w-full">Edit product</Button></Link>
+            <LinkButton to={`/vendor/product/${product.id}`} variant="secondary" className="flex-1 w-full">Edit product</LinkButton>
           ) : match ? (
-            <Link to={`/bag/chat/${match.id}`} className="flex-1"><Button className="w-full">Open chat with seller</Button></Link>
+            <LinkButton to={`/bag/chat/${match.id}`} className="flex-1 w-full">Open chat with seller</LinkButton>
           ) : (
-            <Link to="/feed" className="flex-1"><Button variant="secondary" className="w-full">Like it in the feed to chat</Button></Link>
+            <LinkButton to="/feed" variant="secondary" className="flex-1 w-full">Find it in the feed to like &amp; chat</LinkButton>
           )}
         </div>
+
+        {product.moderation === 'hidden' && isOwner && (
+          <p className="mt-3 rounded-xl border-2 border-super bg-white p-3 text-[14px] text-charcoal">Hidden from shoppers while the Window team reviews reports about it. If you think this is a mistake, contact Help &amp; support.</p>
+        )}
+        {!isOwner && <ReportButton type="product" id={product.id} label={product.title} className="mt-3" />}
 
         <div className="mt-6 mb-2 flex items-center justify-between">
           <h2 className="text-[22px] ">Reviews</h2>

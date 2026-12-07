@@ -63,7 +63,7 @@ export function ImageCropper({ blob, aspect = 3 / 4, onDone, onCancel }: Props) 
         {src && <Cropper image={src} crop={crop} zoom={zoom} aspect={aspect} onCropChange={setCrop} onZoomChange={setZoom} onCropComplete={onComplete} showGrid={false} />}
       </div>
       <div className="space-y-3 px-5 pt-4 pb-[calc(var(--safe-bottom)+20px)]">
-        <input type="range" min={1} max={3} step={0.01} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-full accent-[#58cc02]" aria-label="Zoom" />
+        <input type="range" min={1} max={3} step={0.01} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-full accent-teal" aria-label="Zoom" />
         <div className="flex gap-2">
           <Button type="button" variant="secondary" className="flex-1 border-white/60 text-white" onClick={onCancel}>Retake</Button>
           <Button type="button" className="flex-1" loading={busy} onClick={() => void finish()}><Check {...ICON} size={16} /> Use photo</Button>

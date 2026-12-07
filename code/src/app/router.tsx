@@ -23,12 +23,18 @@ import { ShopManagePage } from '@/features/vendor/ShopManagePage'
 import { ShopEditPage } from '@/features/vendor/ShopEditPage'
 import { VendorMePage } from '@/features/vendor/VendorMePage'
 import { EditProductPage } from '@/features/vendor/EditProductPage'
+import { LegalPage } from '@/features/legal/LegalPage'
+import { ConsentBanner } from '@/features/legal/ConsentBanner'
+import { SupportPage, SupportTicketPage } from '@/features/support/SupportPages'
 
 export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
         <Route index element={<RoleHome />} />
+        <Route path="/privacy" element={<LegalPage doc="privacy" />} />
+        <Route path="/terms" element={<LegalPage doc="terms" />} />
+        <Route path="/refunds" element={<LegalPage doc="refunds" />} />
         <Route element={<PublicOnly />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<Navigate to="/" replace />} />
@@ -43,6 +49,11 @@ export function AppRouter() {
         <Route path="/vendor/download" element={<VendorDownloadPage />} />
 
         <Route element={<ShellGate />}>
+          <Route element={<RequireProfile />}>
+            <Route path="/support" element={<SupportPage />} />
+            <Route path="/support/:ticketId" element={<SupportTicketPage />} />
+          </Route>
+
           <Route element={<ShopperShell />}>
             <Route path="/feed" element={<FeedPage />} />
             <Route path="/shop/:shopId" element={<ShopPage />} />
@@ -80,6 +91,7 @@ export function AppRouter() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
+      <ConsentBanner />
     </BrowserRouter>
   )
 }

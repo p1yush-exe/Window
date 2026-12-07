@@ -1,18 +1,25 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { motion } from 'motion/react'
+import { Link } from 'react-router'
 import { Button, ErrorBanner, cx } from '@/components/ui'
+import { useDialog } from '@/components/useDialog'
 import { Heart, HeartPlus, ICON, X } from '@/components/icons'
 import { useSession } from '@/features/auth/AuthProvider'
-import { env } from '@/lib/env'
-import { purchase } from '@/lib/db'
-import { openRazorpayCheckout } from '@/lib/razorpay'
+import { buy as buyItem } from '@/lib/payments'
 import { SUPER_BUNDLES, SWIPE_BUNDLES, type Bundle } from '@/lib/types'
 
-export function Price({ bundle, className }: { bundle: Bundle; className?: string }) {
+const rupees = (v: number) => `₹${v.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`
+
+/**
+ * The price actually charged, plus the honest per-item cost. No struck-through
+ * "list prices": Window never sold bundles at those prices, so showing them as a
+ * discount would be a misleading reference price.
+ */
+export function Price({ bundle, unit, className }: { bundle: Bundle; unit?: string; className?: string }) {
   return (
     <span className={cx('font-mono text-[13px]', className)}>
-      <s className="mr-2 text-pencil-gray">₹{bundle.listPrice.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(bundle.listPrice) ? 0 : 2 })}</s>
-      <span className="text-charcoal">₹{bundle.price.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(bundle.price) ? 0 : 2 })}</span>
+      <span className="text-charcoal">{rupees(bundle.price)}</span>
+      {unit && <span className="ml-2 text-pencil-gray">{rupees(Math.round((bundle.price / bundle.qty) * 100) / 100)} per {unit}</span>}
     </span>
   )
 }
@@ -25,31 +32,17 @@ export function BuySwipesSheet({ kind: initialKind, onClose }: { kind: 'swipes' 
   const [busy, setBusy] = useState<number | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const ref = useDialog<HTMLDivElement>(true, onClose)
+  const titleId = useId()
+  const unit = kind === 'swipes' ? 'swipe' : 'super swipe'
 
   async function buy(b: Bundle) {
     setBusy(b.qty)
     setError(null)
     setDone(null)
     try {
-      if (env.razorpayEnabled) {
-        await openRazorpayCheckout({
-          amount: b.price,
-          name: 'Window',
-          description: `${b.qty} ${kind === 'swipes' ? 'Swipes' : 'Super Swipes'}`,
-          prefill: {
-            name: profile.displayName,
-            email: profile.email,
-            contact: profile.phone,
-          },
-          onSuccess: async (paymentId) => {
-            await purchase(profile.uid, kind, b.qty, b.price, { paymentId })
-            setDone(`Added ${b.qty} ${kind === 'swipes' ? 'swipes' : 'super swipes'}.`)
-          },
-        })
-      } else {
-        await purchase(profile.uid, kind, b.qty, b.price)
-        setDone(`Added ${b.qty} ${kind === 'swipes' ? 'swipes' : 'super swipes'}.`)
-      }
+      const result = await buyItem({ kind, qty: b.qty }, profile)
+      if (result === 'credited') setDone(`Added ${b.qty} ${kind === 'swipes' ? 'swipes' : 'super swipes'}.`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Purchase failed')
     } finally {
@@ -59,7 +52,7 @@ export function BuySwipesSheet({ kind: initialKind, onClose }: { kind: 'swipes' 
 
   return (
     <>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-black/60" onClick={onClose} />
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-night-ink/60" onClick={onClose} aria-hidden="true" />
       <motion.div
         initial={{ y: '100%' }}
         animate={{ y: 0 }}
@@ -68,15 +61,18 @@ export function BuySwipesSheet({ kind: initialKind, onClose }: { kind: 'swipes' 
         className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-md border-t border-faded-gray bg-white p-5 pb-[calc(1.25rem+var(--safe-bottom))] md:top-1/2 md:bottom-auto md:-translate-y-1/2 md:border"
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        ref={ref}
       >
-        <div className="mb-4 flex border-2 border-faded-gray font-mono text-[12px] uppercase">
-          <button type="button" onClick={() => setKind('swipes')} className={cx('flex flex-1 items-center justify-center gap-2 py-2', kind === 'swipes' ? 'bg-eager-green text-white' : 'text-charcoal')}><Heart {...ICON} size={14} /> Swipes</button>
-          <button type="button" onClick={() => setKind('superSwipes')} className={cx('flex flex-1 items-center justify-center gap-2 py-2', kind === 'superSwipes' ? 'bg-eager-green text-white' : 'text-charcoal')}><HeartPlus {...ICON} size={14} /> Super swipes</button>
+        <div className="mb-4 flex border-2 border-faded-gray bg-white font-mono text-[12px] uppercase" role="tablist" aria-label="What to buy">
+          <button type="button" role="tab" aria-selected={kind === 'swipes'} onClick={() => setKind('swipes')} className={cx('flex min-h-11 flex-1 items-center justify-center gap-2 py-2', kind === 'swipes' ? 'bg-teal text-white' : 'text-charcoal')}><Heart {...ICON} size={14} aria-hidden="true" /> Swipes</button>
+          <button type="button" role="tab" aria-selected={kind === 'superSwipes'} onClick={() => setKind('superSwipes')} className={cx('flex min-h-11 flex-1 items-center justify-center gap-2 py-2', kind === 'superSwipes' ? 'bg-teal text-white' : 'text-charcoal')}><HeartPlus {...ICON} size={14} /> Super swipes</button>
         </div>
         <div className="flex items-start justify-between">
           <div>
             <p className="label">Swipe shop</p>
-            <h2 className="mt-1 flex items-center gap-2 text-[29px] leading-none ">
+            <h2 id={titleId} className="mt-1 flex items-center gap-2 text-[29px] leading-none">
               {kind === 'swipes' ? <Heart {...ICON} size={24} /> : <HeartPlus {...ICON} size={24} className="text-super" />}
               {kind === 'swipes' ? profile.swipes : profile.superSwipes} left
             </h2>
@@ -84,27 +80,30 @@ export function BuySwipesSheet({ kind: initialKind, onClose }: { kind: 'swipes' 
               {kind === 'swipes' ? 'You get 5 free swipes every day. A right swipe costs one.' : 'A super swipe claims the product: instant match, even on super-only listings.'}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="rounded border-2 border-faded-gray p-1.5 text-charcoal" aria-label="Close">
-            <X {...ICON} size={16} />
+          <button type="button" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded border-2 border-line bg-white text-charcoal" aria-label="Close the swipe shop">
+            <X {...ICON} size={16} aria-hidden="true" />
           </button>
         </div>
         <ul className="mt-4 divide-y divide-faded-gray border-y border-faded-gray">
-          {bundles.map((b, i) => (
+          {bundles.map((b) => (
             <li key={b.qty} className="flex items-center justify-between gap-3 py-3">
               <div>
-                <p className="font-mono text-[14px] text-charcoal">{b.qty} {kind === 'swipes' ? 'swipes' : 'super swipes'}{i === bundles.length - 1 ? ' · best value' : ''}</p>
-                <Price bundle={b} />
+                <p className="font-mono text-[14px] text-charcoal">{b.qty} {kind === 'swipes' ? 'swipes' : 'super swipes'}</p>
+                <Price bundle={b} unit={unit} />
               </div>
-              <Button size="sm" loading={busy === b.qty} onClick={() => void buy(b)} className={i === bundles.length - 1 ? 'shine-btn' : undefined}>
-                Buy
+              <Button size="sm" loading={busy === b.qty} onClick={() => void buy(b)}>
+                Buy<span className="sr-only"> {b.qty} {kind === 'swipes' ? 'swipes' : 'super swipes'} for</span> · {rupees(b.price)}
               </Button>
             </li>
           ))}
         </ul>
-        {done && <p className="mt-3 font-mono text-[12px] text-spark-blue">{done}</p>}
+        <p role="status" className={done ? 'mt-3 font-mono text-[12px] text-link' : 'sr-only'}>{done ?? ''}</p>
         <ErrorBanner message={error} />
         <p className="mt-3 font-mono text-[11px] text-pencil-gray uppercase">
-          {env.razorpayEnabled ? 'Secured by Razorpay' : 'Prototype: payments are simulated.'}
+          Payments processed by Razorpay and checked by Window's server
+        </p>
+        <p className="mt-1 text-[13px] text-pencil-gray">
+          Credits can't be exchanged for cash. A super swipe you couldn't use is refunded under the <Link to="/refunds" className="font-bold text-link underline" onClick={onClose}>refund policy</Link>.
         </p>
       </motion.div>
     </>

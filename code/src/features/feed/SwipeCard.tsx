@@ -5,6 +5,7 @@ import { ProductImage, cx } from '@/components/ui'
 import { HeartPlus, ICON_SM, Store, Tag } from '@/components/icons'
 import { formatPrice } from '@/lib/format'
 import { formatDistance } from '@/lib/geo'
+import { ReportButton } from '@/features/reports/ReportButton'
 import type { RankedProduct } from './rank'
 
 export type SwipeDirection = 'left' | 'right'
@@ -49,7 +50,7 @@ export function SwipeCard({ product, isTop, index, onSwipe, onDrag, frame = 'non
   const y = index * 12
   const frameCls: Record<string, string> = {
     none: 'border-2 border-charcoal rounded-2xl',
-    lime: 'border-[3px] border-eager-green rounded-2xl',
+    lime: 'border-[3px] border-teal rounded-2xl',
     bone: 'border-4 border-charcoal rounded-2xl',
     double: 'border-4 border-double border-charcoal rounded-2xl',
     dashed: 'border-[3px] border-dashed border-charcoal rounded-2xl',
@@ -77,19 +78,31 @@ export function SwipeCard({ product, isTop, index, onSwipe, onDrag, frame = 'non
       onDrag={(_, info) => onDrag?.(Math.max(-1, Math.min(1, info.offset.x / 160)))}
       onDragEnd={onDragEnd}
       draggable={false}
+      aria-hidden={isTop ? undefined : true}
     >
       <div
-        className={cx('flip h-full w-full', back && 'is-back')}
+        className={cx('flip h-full w-full rounded-2xl', back && 'is-back')}
+        role={isTop ? 'button' : undefined}
+        tabIndex={isTop ? 0 : -1}
+        aria-pressed={isTop ? back : undefined}
+        aria-label={isTop ? `${product.title}. ${back ? 'Showing price and details' : 'Showing photo'}. Press to flip.` : undefined}
         onClick={() => {
           if (isTop && !moved) setBack((b) => !b)
+        }}
+        onKeyDown={(e) => {
+          if (!isTop || e.target !== e.currentTarget) return
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setBack((b) => !b)
+          }
         }}
       >
         <div className="flip-inner relative h-full w-full">
           {/* Front: image with outline, name, short description */}
-          <div className={cx('flip-face absolute inset-0 flex flex-col bg-white p-3', frameCls[frame] ?? frameCls.none)}>
-            <div className="relative flex-1 overflow-hidden rounded-xl border-2 border-charcoal bg-[#f7f7f7]">
+          <div aria-hidden={back} className={cx('flip-face absolute inset-0 flex flex-col bg-white p-3', frameCls[frame] ?? frameCls.none)}>
+            <div className="relative flex-1 overflow-hidden rounded-xl border-2 border-charcoal bg-canvas">
               <ProductImage src={product.imageUrls[0]} alt={product.title} className="h-full w-full" />
-              {badge && <span className="absolute top-2 left-2 rounded bg-eager-green px-[7px] py-[3px] font-mono text-[11px] tracking-[0.053em] text-white uppercase">{badge}</span>}
+              {badge && <span className="absolute top-2 left-2 rounded bg-teal px-[7px] py-[3px] font-mono text-[11px] tracking-[0.053em] text-white uppercase">{badge}</span>}
               {product.superOnly && (
                 <span className="absolute top-2 right-2 flex items-center gap-1 rounded bg-white/90 px-[7px] py-[3px] font-mono text-[11px] tracking-[0.053em] text-charcoal uppercase">
                   <HeartPlus {...ICON_SM} size={12} /> Super only
@@ -108,12 +121,12 @@ export function SwipeCard({ product, isTop, index, onSwipe, onDrag, frame = 'non
                 {Number.isFinite(product.distanceKm) && <span className="shrink-0 font-mono text-[11px] text-pencil-gray uppercase">{formatDistance(product.distanceKm)}</span>}
               </div>
               <p className="mt-1 line-clamp-2 text-[14px] leading-snug text-pencil-gray">{product.description || product.shopName}</p>
-              <p className="mt-2 font-mono text-[10px] tracking-[0.053em] text-pencil-gray uppercase">Tap to flip · drag to swipe</p>
+              <p className="mt-2 font-mono text-[11px] tracking-[0.053em] text-pencil-gray uppercase">Tap to flip · drag or use the buttons</p>
             </div>
           </div>
 
           {/* Back: cost, full description, swipe cost */}
-          <div className={cx('flip-face flip-back absolute inset-0 flex flex-col bg-white p-4', frameCls[frame] ?? frameCls.none)}>
+          <div aria-hidden={!back} className={cx('flip-face flip-back absolute inset-0 flex flex-col bg-white p-4', frameCls[frame] ?? frameCls.none)}>
             <p className="label">{product.productCode || 'Product'}</p>
             <h2 className="mt-1 text-[24px] leading-tight  text-charcoal">{product.title}</h2>
             <p className="mt-3 font-mono text-[18px] text-charcoal">{priceRange(product)}</p>
@@ -126,11 +139,12 @@ export function SwipeCard({ product, isTop, index, onSwipe, onDrag, frame = 'non
                 ))}
               </p>
             )}
+            {back && <ReportButton type="product" id={product.id} label={product.title} className="mt-2 self-start" />}
             <div className="mt-3 flex items-center justify-between border-t border-faded-gray pt-3">
-              <Link to={`/shop/${product.shopId}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-1.5 font-mono text-[12px] text-spark-blue uppercase underline">
+              <Link to={`/shop/${product.shopId}`} tabIndex={back ? 0 : -1} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} className="flex min-h-8 items-center gap-1.5 font-mono text-[12px] text-link uppercase underline">
                 <Store {...ICON_SM} /> {product.shopName || product.vendorName}
               </Link>
-              <span className={cx('rounded px-[7px] py-[3px] font-mono text-[11px] tracking-[0.053em] uppercase', product.superOnly ? 'bg-eager-green text-white' : 'border-2 border-faded-gray text-charcoal')}>
+              <span className={cx('rounded px-[7px] py-[3px] font-mono text-[11px] tracking-[0.053em] uppercase', product.superOnly ? 'bg-teal text-white' : 'border-2 border-faded-gray text-charcoal')}>
                 {product.superOnly ? 'Super swipe only' : 'Costs 1 swipe'}
               </span>
             </div>

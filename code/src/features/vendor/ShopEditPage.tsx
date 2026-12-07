@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Button, ErrorBanner, FullPageSpinner, Input, PageHeader, Textarea } from '@/components/ui'
+import { Button, ErrorBanner, Input, PageHeader, Textarea } from '@/components/ui'
+import { FormSkeleton } from '@/components/Skeleton'
 import { LocationPicker } from '@/components/LocationPicker'
 import { PhotoField } from '@/components/PhotoField'
 import { TagPicker } from '@/components/TagPicker'
@@ -51,12 +52,12 @@ export function ShopEditPage() {
     }
   }
 
-  if (!loaded) return <FullPageSpinner />
+  if (!loaded) return <FormSkeleton label="shop details" />
 
   return (
     <div className="px-4">
       <PageHeader eyebrow={shopId ? 'Edit shop' : 'New shop'} title={shop.name || 'Shop details'} right={<Link to="/vendor/shop" className="font-mono text-[12px] text-pencil-gray uppercase underline">Cancel</Link>} />
-      <form onSubmit={submit} className="space-y-4 border-2 border-faded-gray p-4">
+      <form onSubmit={submit} className="space-y-4 border-2 border-faded-gray p-4 bg-white">
         <Input label="Shop name" name="name" required minLength={2} maxLength={80} value={shop.name} onChange={(e) => patch({ name: e.target.value })} />
         <TagPicker value={shop.tags} onChange={(tags) => patch({ tags })} label="Shop tags" />
         <Textarea label="Description" name="description" rows={3} maxLength={300} value={shop.description} onChange={(e) => patch({ description: e.target.value })} />

@@ -15,7 +15,7 @@ const config: CapacitorConfig = {
       'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
   },
   plugins: {
-    StatusBar: { style: 'LIGHT', backgroundColor: '#ffffff' },
+    StatusBar: { style: 'LIGHT', backgroundColor: '#f2f3f1' },
     FirebaseAuthentication: {
       skipNativeAuth: true,
       providers: ['google.com'],

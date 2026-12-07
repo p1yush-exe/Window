@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
-import { AvailabilityBadge, Avatar, Button, ErrorBanner, FullPageSpinner, ProductImage, cx } from '@/components/ui'
+import { AvailabilityBadge, Avatar, Button, ErrorBanner, ProductImage, cx } from '@/components/ui'
+import { ChatSkeleton } from '@/components/Skeleton'
+import { ReportButton } from '@/features/reports/ReportButton'
 import { useSession } from '@/features/auth/AuthProvider'
 import { listenMatch, listenMessages, markMatchRead, sendMessage } from '@/lib/db'
 import { formatClock } from '@/lib/format'
 import { telemetry } from '@/lib/telemetry'
-import type { Match, Message } from '@/lib/types'
+import { fullAccess, type Match, type Message } from '@/lib/types'
 import { ReviewPrompt } from '@/features/reviews/ReviewPrompt'
 import { ChevronLeft, ICON } from '@/components/icons'
 
@@ -69,12 +71,12 @@ export function ChatPage() {
     }
   }
 
-  if (match === undefined) return <FullPageSpinner />
+  if (match === undefined) return <ChatSkeleton />
   if (match === null)
     return (
       <div className="p-6">
         <ErrorBanner message="This chat does not exist or you do not have access to it." />
-        <Link to="/bag" className="mt-4 inline-block text-sm text-spark-blue underline">Back to bag</Link>
+        <Link to="/bag" className="mt-4 inline-block py-2 text-sm font-bold text-link underline">Back to your bag</Link>
       </div>
     )
 
@@ -84,25 +86,29 @@ export function ChatPage() {
   const backLink = isVendor ? '/vendor/home' : '/bag'
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-white pt-[var(--safe-top)] pb-[var(--safe-bottom)]">
+    <div className="fixed inset-0 z-40 flex flex-col bg-canvas pt-[var(--safe-top)] pb-[var(--safe-bottom)]">
       <header className="flex items-center gap-3 border-b border-faded-gray bg-white px-3 py-2">
-        <Link to={backLink} className="flex h-9 w-9 items-center justify-center rounded border-2 border-faded-gray text-charcoal hover:bg-[#f7f7f7]" aria-label="Back">
+        <Link to={backLink} className="flex h-11 w-11 items-center justify-center rounded border-2 border-line text-charcoal hover:bg-canvas" aria-label={isVendor ? 'Back to seller home' : 'Back to your bag'}>
           <ChevronLeft {...ICON} />
         </Link>
-        <Link to={otherLink} className="flex min-w-0 flex-1 items-center gap-3">
+        <Link to={otherLink} className="flex min-w-0 flex-1 items-center gap-3" aria-label={isVendor ? `${other}, about ${match.productTitle}. View product` : `${other}. View shop`}>
           <Avatar name={other} size={36} />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{other}</p>
             <p className="truncate text-xs text-pencil-gray">{match.productTitle}</p>
           </div>
         </Link>
-        <Link to={`/product/${match.productId}`} className="flex items-center gap-2">
+        <Link to={`/product/${match.productId}`} className="flex items-center gap-2" aria-label={`View ${match.productTitle}`}>
           <AvailabilityBadge value={match.productAvailability ?? 'in_stock'} />
           <ProductImage src={match.productImage} alt={match.productTitle} className="h-10 w-10 rounded-lg" />
         </Link>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-3 py-4">
+      <div className="flex justify-end border-b border-faded-gray bg-white px-3">
+        <ReportButton type="user" id={isVendor ? match.buyerUid : match.vendorId} label={other} />
+      </div>
+      <h1 className="sr-only">Chat with {other} about {match.productTitle}</h1>
+      <div className="flex-1 overflow-y-auto px-3 py-4" role="log" aria-live="polite" aria-label="Messages">
         <ErrorBanner message={error} />
         {messages.length === 0 && (
           <div className="mx-auto max-w-xs py-10 text-center text-sm text-pencil-gray">
@@ -111,8 +117,8 @@ export function ChatPage() {
         )}
         {match.autoMessage && (
           <div className="mb-3 flex justify-start">
-            <div className="max-w-[78%] border-2 border-faded-gray bg-[#f7f7f7] px-3.5 py-2 text-sm text-charcoal">
-              <p className="mb-1 font-mono text-[10px] text-pencil-gray uppercase">Auto message from {match.shopName || match.vendorName}</p>
+            <div className="max-w-[78%] border-2 border-faded-gray bg-canvas px-3.5 py-2 text-sm text-charcoal">
+              <p className="mb-1 font-mono text-[11px] text-pencil-gray uppercase">Auto message from {match.shopName || match.vendorName}</p>
               <p className="whitespace-pre-wrap">{match.autoMessage}</p>
             </div>
           </div>
@@ -127,12 +133,13 @@ export function ChatPage() {
                 <div
                   className={cx(
                     'max-w-[78%] rounded-2xl px-3.5 py-2 text-sm',
-                    mine ? 'rounded-br-md bg-eager-green text-white' : 'rounded-bl-md bg-white text-charcoal border-2 border-faded-gray',
+                    mine ? 'rounded-br-md bg-teal text-white' : 'rounded-bl-md bg-white text-charcoal border-2 border-faded-gray',
                     m.pending && 'opacity-70',
                   )}
                 >
                   <p className="break-words whitespace-pre-wrap">{m.body}</p>
-                  <p className={cx('mt-0.5 text-right text-[10px]', mine ? 'text-white/75' : 'text-pencil-gray')}>
+                  <p className={cx('mt-0.5 text-right text-[11px]', mine ? 'text-white/85' : 'text-pencil-gray')}>
+                    <span className="sr-only">{mine ? 'You' : other}, </span>
                     {m.pending ? 'sending…' : formatClock(m.createdAt)}
                   </p>
                 </div>
@@ -145,19 +152,25 @@ export function ChatPage() {
 
       {!isVendor && messages.length >= 2 && <ReviewPrompt match={match} />}
 
+      {!fullAccess(profile) ? (
+        <p className="border-t border-faded-gray bg-white px-3 py-3 text-[14px] text-charcoal">You can send messages once your parent or guardian confirms your account.</p>
+      ) : (
       <form onSubmit={onSend} className="flex items-center gap-2 border-t border-faded-gray bg-white px-3 py-2">
+        <label htmlFor="chat-msg" className="sr-only">Message to {other}</label>
         <input
+          id="chat-msg"
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Write a message"
           maxLength={2000}
-          className="h-11 flex-1 rounded border-2 border-faded-gray bg-[#f7f7f7] px-4 text-base outline-none focus:border-eager-green"
+          className="h-12 flex-1 rounded border-2 border-line bg-canvas px-4 text-base text-charcoal outline-none focus:border-link"
           autoComplete="off"
         />
         <Button type="submit" disabled={!text.trim() || sending} className="rounded px-5">
           Send
         </Button>
       </form>
+      )}
     </div>
   )
 }

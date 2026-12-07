@@ -1,13 +1,9 @@
 name: firebase
 
+# Manual on purpose: the security rules now rely on the Cloud Functions (balances and
+# payments are server-only), so rules and functions must ship together, after the
+# function secrets exist. Run it from the Actions tab once functions/README.md is done.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'code/firestore.rules'
-      - 'code/firestore.indexes.json'
-      - 'code/firebase.json'
-      - '.github/workflows/firebase.yml'
   workflow_dispatch:
 
 defaults:
@@ -15,8 +11,8 @@ defaults:
     working-directory: code
 
 jobs:
-  deploy-rules:
-    name: deploy firestore rules + indexes
+  deploy:
+    name: deploy functions, firestore rules + indexes
     runs-on: ubuntu-latest
     if: ${{ vars.FIREBASE_PROJECT_ID != '' }}
     steps:
@@ -30,8 +26,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: code/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: npm ci --prefix functions
       - name: Write service account
         run: echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' > "$RUNNER_TEMP/sa.json"
-      - run: pnpm exec firebase deploy --only firestore --project "${{ vars.FIREBASE_PROJECT_ID }}" --non-interactive
+      - run: pnpm exec firebase deploy --only functions:support,firestore --project "${{ vars.FIREBASE_PROJECT_ID }}" --non-interactive
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json

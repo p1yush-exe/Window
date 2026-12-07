@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Button, ErrorBanner, Input, Select, Textarea, cx } from '@/components/ui'
+import { Button, ErrorBanner, Input, Select, Textarea, cx, fieldClass } from '@/components/ui'
 import { RangeSlider } from '@/components/RangeSlider'
 import { TagPicker } from '@/components/TagPicker'
 import { HeartPlus, ICON_SM } from '@/components/icons'
@@ -76,11 +76,11 @@ export function ProductForm({ shops, initial, submitLabel, busy, onSubmit }: Pro
       </div>
 
       <div>
-        <span className="label mb-1 block">Cost range (INR)</span>
+        <span className="label mb-1 block" id="cost-range-label">Cost range (INR)</span>
         <div className="flex items-center gap-3">
-          <input inputMode="decimal" placeholder="low" value={lowText} onChange={(e) => setLowText(e.target.value.replace(/[^\d.]/g, ''))} className="h-12 w-full rounded-xl border-2 border-faded-gray bg-white text-center text-[16px] font-bold text-charcoal outline-none placeholder:text-faded-gray focus:border-spark-blue" aria-label="Lowest price" />
+          <input inputMode="decimal" placeholder="low" value={lowText} onChange={(e) => setLowText(e.target.value.replace(/[^\d.]/g, ''))} className={cx(fieldClass, 'text-center font-bold')} aria-label="Lowest price in rupees" />
           <span className="font-mono text-pencil-gray">–</span>
-          <input inputMode="decimal" placeholder="high" value={highText} onChange={(e) => setHighText(e.target.value.replace(/[^\d.]/g, ''))} className="h-12 w-full rounded-xl border-2 border-faded-gray bg-white text-center text-[16px] font-bold text-charcoal outline-none placeholder:text-faded-gray focus:border-spark-blue" aria-label="Highest price" />
+          <input inputMode="decimal" placeholder="high" value={highText} onChange={(e) => setHighText(e.target.value.replace(/[^\d.]/g, ''))} className={cx(fieldClass, 'text-center font-bold')} aria-label="Highest price in rupees" />
         </div>
         {rangeReady && (
           <div className="mt-3">
@@ -97,12 +97,12 @@ export function ProductForm({ shops, initial, submitLabel, busy, onSubmit }: Pro
       </Select>
 
       <div>
-        <span className="label mb-1 block">Payment modes</span>
-        <div className="flex gap-2">
+        <span className="label mb-1 block" aria-hidden="true">Payment modes</span>
+        <div className="flex gap-2" role="group" aria-label="Payment modes you accept">
           {PAYMENT_MODES.map((m) => {
             const on = modes.includes(m)
             return (
-              <button key={m} type="button" onClick={() => setModes((cur) => (on ? cur.filter((x) => x !== m) : [...cur, m]))} className={cx('flex-1 rounded py-2 font-mono text-[12px] uppercase ring-1', on ? 'bg-eager-green text-white ring-ink' : 'text-charcoal ring-line')}>
+              <button key={m} type="button" aria-pressed={on} onClick={() => setModes((cur) => (on ? cur.filter((x) => x !== m) : [...cur, m]))} className={cx('flex-1 rounded py-2 font-mono text-[12px] uppercase ring-1', on ? 'bg-teal text-white ring-ink' : 'text-charcoal ring-line')}>
                 {m}
               </button>
             )
@@ -111,10 +111,10 @@ export function ProductForm({ shops, initial, submitLabel, busy, onSubmit }: Pro
         <p className="mt-1 font-mono text-[11px] text-pencil-gray uppercase">Preset for the prototype · setup comes later</p>
       </div>
 
-      <label className="flex cursor-pointer items-center gap-3 border-2 border-faded-gray p-3">
-        <input type="checkbox" checked={superOnly} onChange={(e) => setSuperOnly(e.target.checked)} className="h-5 w-5 accent-[#58cc02]" />
+      <label className="flex cursor-pointer items-center gap-3 border-2 border-faded-gray p-3 bg-white">
+        <input type="checkbox" checked={superOnly} onChange={(e) => setSuperOnly(e.target.checked)} className="h-5 w-5 accent-teal" />
         <span className="flex-1 text-[14px] text-charcoal">Allow only super swipes</span>
-        <HeartPlus {...ICON_SM} className="text-super" />
+        <HeartPlus {...ICON_SM} className="text-super" aria-hidden="true" />
       </label>
 
       <ErrorBanner message={error} />

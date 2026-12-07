@@ -10,22 +10,40 @@ import { auth } from '@/lib/firebase'
 import { createProfile, ensureProfileDefaults, getProfile, listenProfile } from '@/lib/db'
 import { signInWithGoogle as googlePopup } from '@/lib/googleSignIn'
 import { getShopperPrefs } from '@/lib/prefs'
-import type { Role, UserProfile } from '@/lib/types'
+import { consentRecord } from '@/lib/consent'
+import type { AgeGroup, Role, UserProfile } from '@/lib/types'
 
 interface AuthState {
   user: User | null
   profile: UserProfile | null
   loading: boolean
   error: string | null
-  /** Creates the auth account and the profile document in one go. */
-  signUp: (email: string, password: string, role: Role, displayName: string) => Promise<string>
+  /** Creates the auth account and the profile document in one go. Callers must have collected consent. */
+  signUp: (email: string, password: string, role: Role, displayName: string, age: SignupAge) => Promise<string>
   signIn: (email: string, password: string) => Promise<void>
   /**
-   * Google one-tap. Creates the profile with the given role when the account is new.
-   * Resolves with the signed-in user's info so wizards can prefill name and email.
+   * Google one-tap. Creates the profile with the given role when the account is new and the
+   * person has agreed to the terms; otherwise returns needsProfile so the caller can send
+   * them to /onboarding to agree first. Resolves with the user's info so wizards can prefill.
    */
-  signInWithGoogle: (role: Role) => Promise<{ uid: string; email: string | null; displayName: string | null; isNew: boolean; existingRole: Role | null }>
+  signInWithGoogle: (role: Role, signup?: SignupAge | null) => Promise<GoogleResult>
   signOut: () => Promise<void>
+}
+
+/** What a new account agreed to: given only after the terms box is ticked. */
+export interface SignupAge {
+  ageGroup: AgeGroup
+  guardianEmail?: string | null
+}
+
+export interface GoogleResult {
+  uid: string
+  email: string | null
+  displayName: string | null
+  isNew: boolean
+  existingRole: Role | null
+  /** New account, no terms agreed yet: no profile was created. */
+  needsProfile: boolean
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -93,26 +111,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profile,
       loading: !authReady || !profileReady,
       error,
-      async signUp(email, password, role, displayName) {
+      async signUp(email, password, role, displayName, age) {
         const cred = await createUserWithEmailAndPassword(auth, email, password)
         const prefs = role === 'buyer' ? getShopperPrefs() : null
-        await createProfile(cred.user.uid, role, displayName, prefs ? { location: prefs.location, interests: prefs.interests } : {})
+        await createProfile(cred.user.uid, role, displayName, { consent: consentRecord(), ...age, ...(prefs ? { location: prefs.location, interests: prefs.interests } : {}) })
         return cred.user.uid
       },
       async signIn(email, password) {
         await signInWithEmailAndPassword(auth, email, password)
       },
-      async signInWithGoogle(role) {
+      async signInWithGoogle(role, signup = null) {
         const cred = await googlePopup()
         const u = cred.user
         const existing = await getProfile(u.uid)
-        if (existing) return { uid: u.uid, email: u.email, displayName: u.displayName, isNew: false, existingRole: existing.role }
+        if (existing) return { uid: u.uid, email: u.email, displayName: u.displayName, isNew: false, existingRole: existing.role, needsProfile: false }
+        if (!signup) return { uid: u.uid, email: u.email, displayName: u.displayName, isNew: true, existingRole: null, needsProfile: true }
         const prefs = role === 'buyer' ? getShopperPrefs() : null
         await createProfile(u.uid, role, u.displayName ?? u.email?.split('@')[0] ?? 'Shopper', {
           avatarUrl: u.photoURL ?? null,
+          consent: consentRecord(),
+          ...signup,
           ...(prefs ? { location: prefs.location, interests: prefs.interests } : {}),
         })
-        return { uid: u.uid, email: u.email, displayName: u.displayName, isNew: true, existingRole: null }
+        return { uid: u.uid, email: u.email, displayName: u.displayName, isNew: true, existingRole: null, needsProfile: false }
       },
       async signOut() {
         await fbSignOut(auth)

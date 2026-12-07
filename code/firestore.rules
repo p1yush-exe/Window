@@ -1,5 +1,13 @@
 rules_version = '2';
 
+// Window security rules.
+//
+// Money and balances are server-only: swipe, super-swipe and token balances, likes that
+// cost a swipe, super-swipe claims, refunds, orders and purchases are written by Cloud
+// Functions (functions/src/economy.ts), never by clients. Profiles and seller contact
+// details are private to their owner. 13–17 year olds need a verified parent/guardian
+// before they can chat or open a shop.
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -8,11 +16,17 @@ service cloud.firestore {
     function isVendor() { return signedIn() && exists(/databases/$(database)/documents/vendors/$(request.auth.uid)); }
     function matchDoc(id) { return get(/databases/$(database)/documents/matches/$(id)).data; }
     function productDoc(id) { return get(/databases/$(database)/documents/products/$(id)).data; }
-    function shopDoc(id) { return get(/databases/$(database)/documents/shops/$(id)).data; }
     function likeAfter(id) { return getAfter(/databases/$(database)/documents/likes/$(id)).data; }
     function unchanged(field) { return request.resource.data[field] == resource.data[field]; }
+    // Like unchanged(), but for fields older documents may not have.
+    function same(field) { return request.resource.data.get(field, null) == resource.data.get(field, null); }
     function validAvailability(v) { return v in ['in_stock', 'low', 'out_of_stock']; }
     function nonNegInt(v) { return v is int && v >= 0; }
+    function profileOf(uid) { return get(/databases/$(database)/documents/users/$(uid)).data; }
+    // Adults, and teens whose parent/guardian confirmed (older profiles count as adults).
+    function fullAccess(uid) {
+      return profileOf(uid).get('ageGroup', 'adult') != 'teen' || profileOf(uid).get('guardianStatus', '') == 'verified';
+    }
 
     // ---------- users ----------
     match /users/{uid} {
@@ -20,47 +34,49 @@ service cloud.firestore {
         return (!('interests' in d) || (d.interests is list && d.interests.size() <= 3))
           && (!('location' in d) || d.location == null || (d.location is map && d.location.lat is number && d.location.lng is number));
       }
-      // Older profiles may lack balances; when present they must be non-negative ints.
-      function validBalances(d) {
-        return (!('swipes' in d) || nonNegInt(d.swipes)) && (!('superSwipes' in d) || nonNegInt(d.superSwipes));
+      function validAge(d) {
+        return (d.get('ageGroup', 'adult') == 'adult' && d.get('guardianStatus', 'not_needed') == 'not_needed')
+          || (d.get('ageGroup', '') == 'teen' && d.get('guardianStatus', '') == 'pending'
+              && d.get('guardianEmail', '') is string && d.get('guardianEmail', '').matches('^[^@ ]+@[^@ ]+[.][^@ ]+$'));
       }
-      allow read: if signedIn();
+      allow read: if isUser(uid);
+      // New profiles start with the free daily swipes and nothing else.
       allow create: if isUser(uid)
         && request.resource.data.role in ['buyer', 'vendor']
         && request.resource.data.displayName is string
+        && request.resource.data.get('swipes', 5) == 5
+        && request.resource.data.get('superSwipes', 0) == 0
+        && request.resource.data.get('appBonusGranted', false) == false
         && validPrefs(request.resource.data)
-        && validBalances(request.resource.data);
-      allow update: if isUser(uid) && unchanged('role') && validPrefs(request.resource.data) && validBalances(request.resource.data);
+        && validAge(request.resource.data);
+      // Owners edit their details; balances, grants and age/consent status are server-only.
+      allow update: if isUser(uid)
+        && unchanged('role')
+        && same('swipes') && same('superSwipes') && same('appBonusGranted') && same('lastDailyGrant')
+        && same('ageGroup') && same('guardianStatus')
+        && (same('guardianEmail') || resource.data.get('guardianStatus', '') == 'pending')
+        && validPrefs(request.resource.data);
       allow delete: if false;
 
       match /swipes/{productId} {
-        allow read, write: if isUser(uid);
+        allow read: if isUser(uid);
+        // Left swipes only; right swipes are written by the swipe function with the like.
+        allow create, update: if isUser(uid) && request.resource.data.direction == 'left';
+        allow delete: if false;
       }
 
       match /notifications/{nid} {
         allow read, update, delete: if isUser(uid);
-        // Owner, or a vendor writing an availability/match notification to a buyer they have a match or like with.
-        allow create: if isUser(uid)
-          || (
-            signedIn()
-            && request.resource.data.type in ['availability', 'match']
-            && request.resource.data.matchId is string
-            && (
-              (exists(/databases/$(database)/documents/matches/$(request.resource.data.matchId))
-                && matchDoc(request.resource.data.matchId).vendorId == request.auth.uid
-                && matchDoc(request.resource.data.matchId).buyerUid == uid)
-              || (likeAfter(request.resource.data.matchId).vendorId == request.auth.uid
-                && likeAfter(request.resource.data.matchId).buyerUid == uid)
-            )
-          )
-          // A buyer tells the seller about their super swipe, in the same batch as the like.
-          || (
-            signedIn()
-            && request.resource.data.type == 'superswipe'
-            && request.resource.data.matchId is string
-            && likeAfter(request.resource.data.matchId).buyerUid == request.auth.uid
-            && likeAfter(request.resource.data.matchId).vendorId == uid
-            && likeAfter(request.resource.data.matchId).type == 'super'
+        // A vendor writing an availability/match notification to a buyer they matched or accepted.
+        allow create: if signedIn()
+          && request.resource.data.type in ['availability', 'match']
+          && request.resource.data.matchId is string
+          && (
+            (exists(/databases/$(database)/documents/matches/$(request.resource.data.matchId))
+              && matchDoc(request.resource.data.matchId).vendorId == request.auth.uid
+              && matchDoc(request.resource.data.matchId).buyerUid == uid)
+            || (likeAfter(request.resource.data.matchId).vendorId == request.auth.uid
+              && likeAfter(request.resource.data.matchId).buyerUid == uid)
           );
       }
     }
@@ -71,14 +87,22 @@ service cloud.firestore {
         return d.ownerName is string && d.ownerName.size() > 0
           && nonNegInt(d.tokens) && nonNegInt(d.uploadsRemaining);
       }
-      allow read: if true;
+      function uploadsLeft(d) { return d.uploadsRemaining + d.tokens * 10; }
+      allow read: if isUser(vendorId);
+      // One free token to start; teens need guardian consent to sell.
       allow create: if isUser(vendorId)
+        && fullAccess(vendorId)
         && request.resource.data.ownerUid == vendorId
         && validVendor(request.resource.data)
+        && request.resource.data.tokens == 1
+        && request.resource.data.uploadsRemaining == 0
         && request.resource.data.verified == false;
+      // Tokens and uploads can only go down here (spent on uploads); purchases credit them server-side.
       allow update: if isUser(vendorId)
         && unchanged('ownerUid') && unchanged('verified')
-        && validVendor(request.resource.data);
+        && validVendor(request.resource.data)
+        && request.resource.data.tokens <= resource.data.tokens
+        && uploadsLeft(request.resource.data) <= uploadsLeft(resource.data);
       allow delete: if false;
     }
 
@@ -89,14 +113,26 @@ service cloud.firestore {
           && d.tags is list && d.tags.size() <= 3
           && d.autoMessage is string && d.autoMessage.size() <= 300;
       }
+      // A frame or badge can only be shown if the shop bought that decoration.
+      function validTheme(d) {
+        return !('theme' in d)
+          || ((d.theme.get('frame', 'none') == 'none' || ('frame-' + d.theme.frame) in d.get('decorations', []))
+            && (d.theme.get('badge', null) == null || ('badge-' + d.theme.badge.lower()) in d.get('decorations', [])));
+      }
       allow read: if true;
       allow create: if isVendor()
         && request.resource.data.ownerUid == request.auth.uid
-        && validShop(request.resource.data);
+        && validShop(request.resource.data)
+        && request.resource.data.get('autoMatchUntil', null) == null
+        && request.resource.data.get('decorations', []).size() == 0
+        && validTheme(request.resource.data);
+      // Auto-matcher time and decorations are bought, so only the server changes them.
       allow update: if signedIn()
         && resource.data.ownerUid == request.auth.uid
         && unchanged('ownerUid')
-        && validShop(request.resource.data);
+        && same('autoMatchUntil') && same('decorations')
+        && validShop(request.resource.data)
+        && validTheme(request.resource.data);
       allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
     }
 
@@ -111,60 +147,41 @@ service cloud.firestore {
           && d.superOnly is bool
           && d.shopId is string;
       }
+      function vendorPath() { return /databases/$(database)/documents/vendors/$(request.auth.uid); }
+      function uploads(d) { return d.uploadsRemaining + d.tokens * 10; }
       allow read: if true;
+      // Every new listing spends exactly one upload in the same batch.
       allow create: if isVendor()
         && request.resource.data.vendorId == request.auth.uid
-        && shopDoc(request.resource.data.shopId).ownerUid == request.auth.uid
-        && validProduct(request.resource.data);
+        && get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.ownerUid == request.auth.uid
+        && validProduct(request.resource.data)
+        && request.resource.data.get('moderation', null) == null
+        && request.resource.data.get('claimedBy', null) == null
+        && uploads(getAfter(vendorPath()).data) == uploads(get(vendorPath()).data) - 1;
+      // The owner edits; moderation is the Window team's, and a claim can only be released.
       allow update: if signedIn()
         && resource.data.vendorId == request.auth.uid
         && unchanged('vendorId')
+        && same('moderation')
+        && (same('claimedBy') || request.resource.data.get('claimedBy', null) == null)
         && validProduct(request.resource.data);
-      // A super swipe claims the product: the buyer may set claimedBy/claimedAt (nothing else)
-      // in the same batch as their accepted super like.
-      allow update: if signedIn()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy', 'claimedByName', 'claimedAt', 'updatedAt'])
-        && (resource.data.claimedBy == null || !('claimedBy' in resource.data))
-        && request.resource.data.claimedBy == request.auth.uid
-        && likeAfter(request.auth.uid + '_' + productId).type == 'super'
-        && likeAfter(request.auth.uid + '_' + productId).status == 'accepted';
       allow delete: if signedIn() && resource.data.vendorId == request.auth.uid;
     }
 
-    // ---------- likes (doc id == buyerUid_productId) ----------
+    // ---------- likes (doc id == buyerUid_productId): created by the swipe function ----------
     match /likes/{likeId} {
       function party() {
         return signedIn() && (resource.data.buyerUid == request.auth.uid || resource.data.vendorId == request.auth.uid);
       }
       // Reading a missing doc reveals nothing; let clients probe for their own like id.
       allow read: if signedIn() && (resource == null || party());
-      allow create: if signedIn()
-        && request.resource.data.buyerUid == request.auth.uid
-        && likeId == request.auth.uid + '_' + request.resource.data.productId
-        && productDoc(request.resource.data.productId).vendorId == request.resource.data.vendorId
-        && request.resource.data.vendorId != request.auth.uid
-        && request.resource.data.type in ['swipe', 'super']
-        && request.resource.data.status in ['pending', 'accepted']
-        // Super swipes and auto-matching shops may start accepted; plain swipes wait for the vendor.
-        && (request.resource.data.status == 'pending'
-            || request.resource.data.type == 'super'
-            || (productDoc(request.resource.data.productId).superOnly == false
-                && shopDoc(request.resource.data.shopId).autoMatchUntil != null
-                && shopDoc(request.resource.data.shopId).autoMatchUntil > request.time))
-        && !(request.resource.data.type == 'swipe' && productDoc(request.resource.data.productId).superOnly == true);
-      // The vendor decides; or the buyer upgrades their own pending like to a super swipe (instant match).
+      allow create: if false;
+      // The seller accepts or declines a plain like.
       allow update: if signedIn()
-        && unchanged('buyerUid') && unchanged('vendorId') && unchanged('productId')
-        && (
-          (resource.data.vendorId == request.auth.uid
-            && unchanged('type')
-            && request.resource.data.status in ['accepted', 'declined'])
-          || (resource.data.buyerUid == request.auth.uid
-            && resource.data.status == 'pending'
-            && resource.data.type == 'swipe'
-            && request.resource.data.type == 'super'
-            && request.resource.data.status == 'accepted')
-        );
+        && resource.data.vendorId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt'])
+        && request.resource.data.status in ['accepted', 'declined'];
       allow delete: if false;
     }
 
@@ -180,15 +197,13 @@ service cloud.firestore {
           && d.buyerUid != d.vendorId;
       }
       allow read: if signedIn() && (resource == null || participant());
-      // Buyer creates it together with an accepted like (super swipe / auto-match);
-      // vendor creates it when accepting a pending like.
+      // The seller opens the chat when accepting a pending like (super swipes and
+      // auto-matches are created by the server).
       allow create: if signedIn()
         && validMatch(request.resource.data)
+        && request.resource.data.vendorId == request.auth.uid
         && likeAfter(matchId).status == 'accepted'
-        && (
-          (request.resource.data.buyerUid == request.auth.uid)
-          || (request.resource.data.vendorId == request.auth.uid)
-        );
+        && likeAfter(matchId).vendorId == request.auth.uid;
       allow update: if participant()
         && unchanged('buyerUid') && unchanged('vendorId') && unchanged('productId');
       allow delete: if false;
@@ -200,6 +215,7 @@ service cloud.firestore {
         }
         allow read: if isParticipant();
         allow create: if isParticipant()
+          && fullAccess(request.auth.uid)
           && request.resource.data.senderUid == request.auth.uid
           && request.resource.data.body is string
           && request.resource.data.body.size() > 0
@@ -208,15 +224,85 @@ service cloud.firestore {
       }
     }
 
-    // ---------- purchases (simulated payments) ----------
+    // ---------- money: server-only ----------
+    match /orders/{orderId} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
     match /purchases/{id} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+    match /refunds/{likeId} {
+      allow read: if signedIn() && (resource == null
+        || resource.data.buyerUid == request.auth.uid
+        || resource.data.vendorId == request.auth.uid);
+      allow write: if false;
+    }
+    match /guardianTokens/{token} {
+      allow read, write: if false;
+    }
+
+    // ---------- reports: one per person per thing ----------
+    match /reports/{reportId} {
+      allow read: if signedIn() && resource.data.reporterUid == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.targetType in ['product', 'shop', 'user']
+        && request.resource.data.targetId is string
+        && reportId == request.auth.uid + '_' + request.resource.data.targetType + '_' + request.resource.data.targetId
+        && request.resource.data.targetId != request.auth.uid
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 60
+        && request.resource.data.details is string && request.resource.data.details.size() <= 1000
+        && request.resource.data.status == 'open';
+      allow update, delete: if false;
+    }
+
+    // ---------- support tickets: the customer writes, the support Cloud Function answers ----------
+    match /supportTickets/{ticketId} {
+      function ticketOwner() { return signedIn() && resource.data.uid == request.auth.uid; }
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      allow read: if ticketOwner();
       allow create: if signedIn()
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.kind in ['swipes', 'superSwipes', 'tokens', 'autoMatch', 'decoration']
-        && request.resource.data.qty is number && request.resource.data.qty > 0
-        && request.resource.data.amount is number && request.resource.data.amount >= 0;
-      allow update, delete: if false;
+        && request.resource.data.status == 'open'
+        && request.resource.data.resolvedBy == null
+        && request.resource.data.disputed == false
+        && request.resource.data.escalatedAt == null
+        && request.resource.data.aiConsent == true
+        && !('deletionApproved' in request.resource.data)
+        && request.resource.data.category in ['super_swipe_refund', 'payment', 'account', 'data_request', 'account_deletion', 'report', 'other']
+        && request.resource.data.subject is string
+        && request.resource.data.subject.size() > 0
+        && request.resource.data.subject.size() <= 120;
+      allow update: if ticketOwner()
+        && changed().hasOnly(['status', 'resolvedBy', 'resolvedAt', 'disputed', 'disputedAt', 'updatedAt'])
+        && (
+          // The customer closes it.
+          (resource.data.status != 'resolved'
+            && request.resource.data.status == 'resolved'
+            && request.resource.data.resolvedBy == 'customer')
+          // The customer reports that the assistant closed it wrongly: reopened for a person.
+          || (resource.data.status == 'resolved'
+            && resource.data.resolvedBy == 'assistant'
+            && request.resource.data.status == 'escalated'
+            && request.resource.data.disputed == true
+            && request.resource.data.resolvedBy == 'assistant')
+        );
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function ticketAfter() { return getAfter(/databases/$(database)/documents/supportTickets/$(ticketId)).data; }
+        allow read: if signedIn() && get(/databases/$(database)/documents/supportTickets/$(ticketId)).data.uid == request.auth.uid;
+        allow create: if signedIn()
+          && ticketAfter().uid == request.auth.uid
+          && ticketAfter().status != 'resolved'
+          && request.resource.data.sender == 'customer'
+          && request.resource.data.body is string
+          && request.resource.data.body.size() > 0
+          && request.resource.data.body.size() <= 2000;
+        allow update, delete: if false;
+      }
     }
 
     // ---------- reviews (doc id == buyerUid_productId) ----------

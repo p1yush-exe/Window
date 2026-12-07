@@ -3,10 +3,11 @@ import { Link, useNavigate } from 'react-router'
 import { Button, ErrorBanner, cx } from '@/components/ui'
 import { LocationPicker } from '@/components/LocationPicker'
 import { ProgressRail } from '@/components/ProgressRail'
+import { LegalLinks } from '@/features/legal/LegalPage'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { updateProfile } from '@/lib/db'
 import { getShopperPrefs, setShopperPrefs } from '@/lib/prefs'
-import { requestLocationPermission } from '@/lib/geo'
+import { coarseLocation, requestLocationPermission } from '@/lib/geo'
 import { isApp } from '@/lib/platform'
 import { MAX_STORE_TAGS, STORE_TAGS, type StoreLocation } from '@/lib/types'
 
@@ -33,9 +34,10 @@ export function ShopperSetupPage() {
     if (!location) return setError('Pick your area first')
     if (interests.length === 0) return setError('Pick at least one interest')
     setBusy(true)
-    setShopperPrefs({ location, interests })
+    const area = coarseLocation(location)
+    setShopperPrefs({ location: area, interests })
     try {
-      if (profile) await updateProfile(profile.uid, { location, interests })
+      if (profile) await updateProfile(profile.uid, { location: area, interests })
       navigate('/feed', { replace: true })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save')
@@ -48,13 +50,13 @@ export function ShopperSetupPage() {
     <div className="mx-auto min-h-dvh w-full max-w-md px-4 py-6 pt-safe">
       <div className="mb-5 flex items-center gap-4">
         <ProgressRail value={step} total={2} label="Shopping" className="flex-1" />
-        <Link to={initial.location ? '/feed' : '/'} className="font-mono text-[12px] text-pencil-gray underline">Cancel</Link>
+        <Link to={initial.location ? '/feed' : '/'} className="py-2 font-mono text-[12px] text-pencil-gray underline">Cancel</Link>
       </div>
 
       {step === 0 && (
         <div className="space-y-5">
           <h1 className="text-[40px] leading-[1.05]">Where are you shopping?</h1>
-          <p className="text-[16px] leading-relaxed text-pencil-gray">Window only shows sellers around you. Use GPS or search for your area.</p>
+          <p className="text-[16px] leading-relaxed text-pencil-gray">Window only shows sellers around you. Use GPS or search for your area. We keep only your area, rounded to about 1 km, never your exact spot.</p>
           <LocationPicker value={location} onChange={setLocation} searchable compact />
           <ErrorBanner message={error} />
           <Button className="w-full" size="lg" disabled={!location} onClick={() => { setError(null); setStep(1) }}>
@@ -62,9 +64,10 @@ export function ShopperSetupPage() {
           </Button>
           {!profile && (
             <p className="text-center text-[14px] font-bold text-pencil-gray">
-              Selling something? <Link to="/vendor" className="text-spark-blue underline">Open a shop</Link>
+              Selling something? <Link to="/vendor" className="text-link underline">Open a shop</Link>
             </p>
           )}
+          <LegalLinks />
         </div>
       )}
 
@@ -72,7 +75,7 @@ export function ShopperSetupPage() {
         <div className="space-y-5">
           <h1 className="text-[40px] leading-[1.05]">What are you into?</h1>
           <p className="text-[16px] leading-relaxed text-pencil-gray">Pick up to {MAX_STORE_TAGS}. Matching products come first; everything nearby still shows.</p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2" role="group" aria-label={`Interests, ${interests.length} of ${MAX_STORE_TAGS} chosen`}>
             {STORE_TAGS.map((t) => {
               const on = interests.includes(t)
               const full = !on && interests.length >= MAX_STORE_TAGS
@@ -82,9 +85,10 @@ export function ShopperSetupPage() {
                   type="button"
                   onClick={() => toggle(t)}
                   disabled={full}
+                  aria-pressed={on}
                   className={cx(
                     'rounded px-3 py-2 font-mono text-[12px] tracking-[0.053em] uppercase ring-1 transition',
-                    on ? 'bg-eager-green text-white ring-eager-green' : 'bg-transparent text-charcoal ring-line hover:ring-spark-blue',
+                    on ? 'bg-teal text-white ring-teal' : 'bg-transparent text-charcoal ring-line hover:ring-link',
                     full && 'opacity-40',
                   )}
                 >

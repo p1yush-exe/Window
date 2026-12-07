@@ -133,3 +133,13 @@ export function areaLabel(loc: StoreLocation | null | undefined): string {
 export function mapsLink(p: LatLng) {
   return `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=17/${p.lat}/${p.lng}`
 }
+
+/**
+ * Data minimisation for shoppers: the feed only needs a rough centre, so keep the
+ * position to about 1 km (2 decimal places) and only the area name, never the street.
+ */
+export function coarseLocation(loc: StoreLocation): StoreLocation {
+  const area = areaLabel(loc)
+  const round = (v: number) => Math.round(v * 100) / 100
+  return { lat: round(loc.lat), lng: round(loc.lng), address: area, ...(loc.area ? { area: loc.area } : {}) }
+}
