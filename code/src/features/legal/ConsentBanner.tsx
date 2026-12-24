@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui'
 import { getStorageChoice, onStorageChoiceChange, setStorageChoice } from '@/lib/consent'
 
@@ -10,27 +10,22 @@ import { getStorageChoice, onStorageChoiceChange, setStorageChoice } from '@/lib
  */
 export function ConsentBanner() {
   const [open, setOpen] = useState(() => getStorageChoice() === null)
-  const { pathname } = useLocation()
   useEffect(() => onStorageChoiceChange(() => setOpen(getStorageChoice() === null)), [])
-  if (!open || pathname.startsWith('/privacy')) return null
+  if (!open) return null
 
   return (
     <section
       aria-labelledby="consent-title"
-      className="fixed inset-x-3 bottom-[calc(var(--safe-bottom)+76px)] z-[60] mx-auto max-w-md rounded-xl border-2 border-charcoal bg-white p-4"
+      className="rounded-xl border border-hairline bg-white p-3.5"
     >
-      <h2 id="consent-title" className="text-[18px] leading-tight text-charcoal">No ads, no tracking</h2>
-      <p className="mt-1.5 text-[14px] leading-snug text-charcoal">
-        Window has no ads, no tracking cookies and no analytics. It keeps only what it needs to work here: your sign-in, area and interests.
-        You can also let it save speed measurements on this device for the metrics screen. They are never sent anywhere.
+      <h2 id="consent-title" className="text-[16px] leading-tight">Storage on this device</h2>
+      <p className="mt-1 text-[14px] leading-snug text-pencil-gray">
+        Window saves your session and preferences. Optional speed metrics stay on this device and are off by default. <Link to="/privacy" className="font-bold text-link underline">Privacy policy</Link>
       </p>
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-        <Button variant="secondary" size="sm" className="w-full sm:flex-1" onClick={() => setStorageChoice(false)}>Only what's needed</Button>
-        <Button variant="secondary" size="sm" className="w-full sm:flex-1" onClick={() => setStorageChoice(true)}>Also save metrics</Button>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Button variant="secondary" size="sm" className="min-h-11 px-1!" onClick={() => setStorageChoice(false)}>Essentials only</Button>
+        <Button variant="secondary" size="sm" className="min-h-11 px-1!" onClick={() => setStorageChoice(true)}>Add metrics</Button>
       </div>
-      <p className="mt-2 text-[13px] text-pencil-gray">
-        Change this any time in Profile. <Link to="/privacy" className="font-bold text-link underline">Privacy policy</Link>
-      </p>
     </section>
   )
 }

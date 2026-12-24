@@ -2,13 +2,7 @@
 @import "@fontsource-variable/nunito";
 @import "@fontsource-variable/nunito-sans";
 
-/* Window design system: playful storybook on off-white paper (light only).
-   Rounded display type, one deep teal, teal-blue for links, 12px radius,
-   thick 2px borders, flat surfaces, no shadows.
-   Colours come from the Joint Screen Kit / Broadsheet palette (design/handoff):
-   paper #F2F3F1, white sheets, teal #00566D, ink #201E1D, neutral ramp, and the
-   green / amber / red signal colours. Every text pairing below is >= 4.5:1 and
-   every control border >= 3:1 on both white and paper (WCAG 2.2 AA). */
+@import "./showcase.css";
 @theme {
   --font-sans: "Nunito Sans Variable", "Nunito Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: "Nunito Variable", "Nunito", "Nunito Sans Variable", ui-sans-serif, system-ui, sans-serif;
@@ -191,8 +185,12 @@ img, a { -webkit-user-drag: none; user-drag: none; }
   --intro-focus-x: 51.5%; /* which part of the picture sits at screen centre; bigger = scene moves LEFT */
   --intro-focus-y: 50%;
   --sign-y: 6%;        /* signboard distance from the top (% of screen height) */
-  --sign-size: 24vw;   /* signboard letter size */
+  --sign-size: min(18vw, 12vh);   /* signboard letter size */
   --sign-tracking: -0.02em; /* letter spacing (negative = tighter) */
+}
+@media (orientation: portrait) {
+  .intro { --intro-zoom: 1.65; }
+  :root { --door-open: 36; }
 }
 .intro { perspective: 1200px; }
 .intro-scene {
@@ -266,11 +264,6 @@ img, a { -webkit-user-drag: none; user-drag: none; }
 .shine-btn { position: relative; overflow: hidden; }
 .shine-btn::after { content: ''; position: absolute; inset: 0; width: 45%; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.75), transparent); animation: shine 2.2s ease-in-out infinite; pointer-events: none; }
 
-/* Super-swipe prompt: 5 s countdown ring */
-.super-ring { box-shadow: 0 0 0 2px #d6d9d5; color: #b45309; }
-.super-ring-progress { stroke: #b45309; stroke-dasharray: 100; stroke-dashoffset: 0; animation: ring-drain 5s linear forwards; }
-@keyframes ring-drain { to { stroke-dashoffset: 100; } }
-
 /* Progress rail: 10px, 2px ink border, pill, animated fill */
 :root { --ease-expo-out: cubic-bezier(0.16, 1, 0.3, 1); }
 .progress-rail { height: 10px; border: 2px solid #201e1d; border-radius: 9999px; background: #fff; overflow: hidden; }
@@ -313,4 +306,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
   .skeleton { animation: none; }
   .token-shine::after, .shine-btn::after { display: none; }
+}
+
+/* Number fields with our own stepper buttons: hide the browser's tiny spinners. */
+.no-spinner { -moz-appearance: textfield; appearance: textfield; }
+.no-spinner::-webkit-outer-spin-button, .no-spinner::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+.setup-sign { font: 400 28px/1 'Gagalin', var(--font-display); letter-spacing: -0.02em; }
+.window-wordmark {
+  font-family: 'Gagalin', var(--font-display); font-weight: 400; line-height: 1;
+  font-size: clamp(48px, min(12vw, 10vh), 120px); letter-spacing: -0.02em; color: #161616;
+  text-shadow: 0 2px 0 rgba(255,255,255,0.7), 0 0 14px rgba(255,255,255,0.8);
 }

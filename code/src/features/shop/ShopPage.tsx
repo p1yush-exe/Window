@@ -22,7 +22,6 @@ export function ShopPage() {
   if (!shop) return <EmptyState icon={<Store size={28} strokeWidth={1.75} absoluteStrokeWidth />} title="Shop not found" />
   const summary = ratingSummary(reviews ?? [])
   const frame = shop.theme?.frame ?? 'none'
-  const frameCls: Record<string, string> = { none: 'border-2 border-faded-gray', lime: 'border-2 border-teal', bone: 'border-[3px] border-charcoal', double: 'border-4 border-double border-charcoal', dashed: 'border-2 border-dashed border-charcoal' }
 
   return (
     <div className="pt-0 pb-6">
@@ -62,7 +61,7 @@ export function ShopPage() {
         ) : (
           <ul className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {products.map((p) => (
-              <li key={p.id} className={frameCls[frame] ?? frameCls.none}>
+              <li key={p.id} className="window-frame shop-tile" data-frame={frame}>
                 <Link to={`/product/${p.id}`}>
                   <ProductImage src={p.imageUrls[0]} alt={p.title} className="aspect-[3/4] w-full" />
                   <div className="p-2.5">

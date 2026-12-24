@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { ICON_SM, Sparkles } from '@/components/icons'
 import { isApp } from '@/lib/platform'
-import { requestLocationPermission } from '@/lib/geo'
 
 /** The doors open on every load: it is the signature moment. `?nointro=1` skips it for testing. */
 export function introPending(): boolean {
   try {
     const q = new URLSearchParams(window.location.search)
     if (q.has('intro')) return true
-    if (q.has('nointro')) return false
+    if (q.has('nointro') || /^\/(privacy|terms|refunds)\/?$/i.test(window.location.pathname)) return false
     return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   } catch {
     return true
@@ -34,8 +33,6 @@ export function IntroGate({ onDone }: { onDone: () => void }) {
 
   function open() {
     if (phase === 'open' || phase === 'through') return
-    // The tap that opens the doors is the moment to ask for location, before the map needs it.
-    void requestLocationPermission().catch(() => undefined)
     setPhase('open')
     setTimeout(() => setPhase('through'), 850)
     setTimeout(finish, 2000)
@@ -89,7 +86,7 @@ export function IntroGate({ onDone }: { onDone: () => void }) {
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-end px-5 pb-[calc(var(--safe-bottom)+20px)]">
         <span className="flex items-center gap-2 rounded-xl border-2 border-charcoal bg-white px-4 py-2.5 text-[15px] font-bold tracking-[0.053em] text-charcoal uppercase">
-          <Sparkles {...ICON_SM} className="text-teal" aria-hidden="true" /> {app ? 'Tap to open' : 'Click to enter'}
+          <Sparkles {...ICON_SM} className="text-teal" aria-hidden="true" /> Enter Window
         </span>
       </div>
     </div>

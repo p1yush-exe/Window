@@ -1,3 +1,4 @@
+import { GuestLikes } from './GuestLikes'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Avatar, EmptyState, ErrorBanner, PageHeader, ProductImage, cx, LinkButton } from '@/components/ui'
@@ -40,10 +41,11 @@ export function BagPage() {
         </button>
       </div>
       <ErrorBanner message={error} />
+      {tab === 'likes' && <GuestLikes key={profile.uid} />}
 
       {tab === 'likes' &&
         (likes.length === 0 ? (
-          <EmptyState icon={<ShoppingBag size={28} strokeWidth={1.75} absoluteStrokeWidth />} title="Nothing in your bag" body="Swipe right on products you like. Sellers accept your like and a chat opens." action={<LinkButton to="/feed">Start swiping</LinkButton>} />
+          <EmptyState icon={<ShoppingBag size={28} strokeWidth={1.75} absoluteStrokeWidth />} title="No likes sent yet" body="Swipe right on products you like. Sellers accept your like and a chat opens." action={<LinkButton to="/feed">Start swiping</LinkButton>} />
         ) : (
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {likes.map((l) => (
@@ -54,7 +56,7 @@ export function BagPage() {
                 <div className="p-2.5">
                   <div className="mb-1 flex items-center gap-1">
                     <span className={cx('rounded px-[6px] py-[2px] font-mono text-[11px] uppercase', l.refunded ? 'border-2 border-faded-gray text-pencil-gray' : statusTone[l.status])}>
-                      {l.refunded ? 'Refunded' : l.type === 'super' && l.status === 'accepted' ? 'Reserved' : l.status === 'accepted' ? 'Matched' : l.status === 'pending' ? 'Waiting' : 'Declined'}
+                      {l.refunded ? 'Refunded' : l.reservationActive ? 'Reserved' : l.status === 'accepted' ? 'Matched' : l.status === 'pending' ? 'Waiting' : 'Declined'}
                     </span>
                     {l.type === 'super' && <HeartPlus {...ICON_SM} size={12} className="text-super" aria-label="Super swipe" role="img" />}
                   </div>

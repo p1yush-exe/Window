@@ -10,13 +10,11 @@ import { SUPPORT_EMAIL } from '../../src/legal/policy.js'
 initializeApp()
 export const db = getFirestore()
 
-export const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY')
 export const SMTP_USER = defineSecret('SMTP_USER')
 export const SMTP_PASS = defineSecret('SMTP_PASS')
 export const RAZORPAY_KEY_SECRET = defineSecret('RAZORPAY_KEY_SECRET')
 export const RAZORPAY_WEBHOOK_SECRET = defineSecret('RAZORPAY_WEBHOOK_SECRET')
 
-export const GEMINI_MODEL = defineString('GEMINI_MODEL', { default: 'gemini-2.5-flash', description: 'Gemini model used by the support assistant' })
 export const SMTP_HOST = defineString('SMTP_HOST', { default: 'smtp.gmail.com' })
 export const SUPPORT_INBOX = defineString('SUPPORT_INBOX', { default: SUPPORT_EMAIL, description: 'Where issue tickets and reports are emailed' })
 /** Public Razorpay key id (rzp_test_… or rzp_live_…). Not a secret, but kept out of the repo. */
@@ -42,19 +40,23 @@ export function secretOr(s: { value: () => string }): string {
   }
 }
 
+export function isAnonymousToken(token: { firebase?: { sign_in_provider?: string } } | undefined): boolean {
+  return token?.firebase?.sign_in_provider === 'anonymous'
+}
+
 export function requireUser(req: CallableRequest): string {
   if (!req.auth?.uid) throw new HttpsError('unauthenticated', 'Log in first.')
+  // Guest (anonymous) sessions can keep swipes for later, but never spend, buy or post.
+  if (isAnonymousToken(req.auth.token)) throw new HttpsError('unauthenticated', 'Log in or sign up first.')
   return req.auth.uid
 }
 
 export async function sendEmail(to: string, subject: string, text: string, opts: { replyTo?: string | null; html?: string } = {}) {
+  if (isEmulator()) return
   const user = secretOr(SMTP_USER)
   const pass = secretOr(SMTP_PASS)
   if (!user || !pass) {
-    if (isEmulator()) {
-      console.info(`[email skipped in emulator] to=${to} subject=${subject}`)
-      return
-    }
+
     throw new Error('SMTP_USER / SMTP_PASS are not configured')
   }
   const transport = nodemailer.createTransport({ host: SMTP_HOST.value(), port: 465, secure: true, auth: { user, pass } })

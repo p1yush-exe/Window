@@ -58,14 +58,15 @@ export function BuySwipesSheet({ kind: initialKind, onClose }: { kind: 'swipes' 
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-        className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-md border-t border-faded-gray bg-white p-5 pb-[calc(1.25rem+var(--safe-bottom))] md:top-1/2 md:bottom-auto md:-translate-y-1/2 md:border"
+        className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[90dvh] max-w-md overflow-y-auto rounded-t-2xl border-t md:rounded-2xl border-faded-gray bg-white p-5 pb-[calc(1.25rem+var(--safe-bottom))] md:top-1/2 md:bottom-auto md:-translate-y-1/2 md:border"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
         ref={ref}
       >
-        <div className="mb-4 flex border-2 border-faded-gray bg-white font-mono text-[12px] uppercase" role="tablist" aria-label="What to buy">
+        {profile.ageGroup !== 'adult' && <p className="mb-4 text-sm">Only adult accounts can buy bundles.</p>}
+        <div className="mb-4 flex overflow-hidden rounded-xl border-2 border-faded-gray bg-white font-mono text-[12px] uppercase" role="tablist" aria-label="What to buy">
           <button type="button" role="tab" aria-selected={kind === 'swipes'} onClick={() => setKind('swipes')} className={cx('flex min-h-11 flex-1 items-center justify-center gap-2 py-2', kind === 'swipes' ? 'bg-teal text-white' : 'text-charcoal')}><Heart {...ICON} size={14} aria-hidden="true" /> Swipes</button>
           <button type="button" role="tab" aria-selected={kind === 'superSwipes'} onClick={() => setKind('superSwipes')} className={cx('flex min-h-11 flex-1 items-center justify-center gap-2 py-2', kind === 'superSwipes' ? 'bg-teal text-white' : 'text-charcoal')}><HeartPlus {...ICON} size={14} /> Super swipes</button>
         </div>
@@ -91,7 +92,7 @@ export function BuySwipesSheet({ kind: initialKind, onClose }: { kind: 'swipes' 
                 <p className="font-mono text-[14px] text-charcoal">{b.qty} {kind === 'swipes' ? 'swipes' : 'super swipes'}</p>
                 <Price bundle={b} unit={unit} />
               </div>
-              <Button size="sm" loading={busy === b.qty} onClick={() => void buy(b)}>
+              <Button size="sm" disabled={profile.ageGroup !== 'adult' || busy !== null} loading={busy === b.qty} onClick={() => void buy(b)}>
                 Buy<span className="sr-only"> {b.qty} {kind === 'swipes' ? 'swipes' : 'super swipes'} for</span> · {rupees(b.price)}
               </Button>
             </li>
@@ -100,7 +101,7 @@ export function BuySwipesSheet({ kind: initialKind, onClose }: { kind: 'swipes' 
         <p role="status" className={done ? 'mt-3 font-mono text-[12px] text-link' : 'sr-only'}>{done ?? ''}</p>
         <ErrorBanner message={error} />
         <p className="mt-3 font-mono text-[11px] text-pencil-gray uppercase">
-          Payments processed by Razorpay and checked by Window's server
+          {import.meta.env.MODE === 'preview' ? 'Offline preview · Payments disabled' : 'Payments processed by Razorpay'}
         </p>
         <p className="mt-1 text-[13px] text-pencil-gray">
           Credits can't be exchanged for cash. A super swipe you couldn't use is refunded under the <Link to="/refunds" className="font-bold text-link underline" onClick={onClose}>refund policy</Link>.

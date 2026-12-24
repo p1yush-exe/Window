@@ -1,20 +1,21 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Link, useNavigate } from 'react-router'
-import { Button, EmptyState, ErrorBanner } from '@/components/ui'
+import { ProductImage, Button, EmptyState, ErrorBanner } from '@/components/ui'
 import { FeedSkeleton } from '@/components/Skeleton'
 import { useDialog } from '@/components/useDialog'
-import { Download, Heart, HeartPlus, ICON, Map, MapPin, X } from '@/components/icons'
+import { ArrowUpRight, Search, Store, MapPin, Download, Heart, HeartPlus, ICON, Map, Undo2, X } from '@/components/icons'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { LoginSheet } from '@/features/auth/LoginSheet'
 import { BuySwipesSheet } from '@/features/economy/BuySwipesSheet'
 import { haptic } from '@/lib/native'
-import { areaLabel } from '@/lib/geo'
+import { areaLabel, formatDistance } from '@/lib/geo'
 import { getShopperPrefs, hasShopperPrefs, setShopperPrefs } from '@/lib/prefs'
 import { APK_URL, isWeb } from '@/lib/platform'
-import { RADIUS_STEPS_KM, fullAccess, type LikeType, type Product } from '@/lib/types'
+import { fullAccess, type LikeType, type Product } from '@/lib/types'
 import { useFeed } from './useFeed'
-import { SwipeCard, type SwipeDirection } from './SwipeCard'
+import { useShop } from '@/features/vendor/useVendor'
+import { priceRange, SwipeCard, type SwipeDirection } from './SwipeCard'
 import { LightSweep } from './LightSweep'
 
 export function FeedPage() {
@@ -25,20 +26,22 @@ export function FeedPage() {
   const interests = profile?.interests?.length ? profile.interests : prefs.interests
   const feed = useFeed(profile, { center, interests, radiusKm: prefs.radiusKm })
   const [lastDirection, setLastDirection] = useState<SwipeDirection>('right')
-  const [pending, setPending] = useState<Product | null>(null) // liked as guest, waiting for login
-  const [radiusOpen, setRadiusOpen] = useState(false)
+  const [loginOpen, setLoginOpen] = useState(false) // a guest liked something: ask them to log in
   const [drag, setDrag] = useState(0)
   const [upgrade, setUpgrade] = useState<Product | null>(null) // "Upgrade to super swipe?" prompt target
   const [sweep, setSweep] = useState(0)
   const [exhausted, setExhausted] = useState<null | 'swipes' | 'super'>(null)
   const [buyOpen, setBuyOpen] = useState<'swipes' | 'superSwipes' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const visible = feed.queue.slice(0, 3)
+  const [busy, setBusy] = useState(false)
+  const [search, setSearch] = useState('')
+  const filtered = feed.queue.filter((p) => [p.title, p.shopName, ...p.tags].join(' ').toLowerCase().includes(search.toLowerCase().trim()))
+  const visible = filtered.slice(0, 3)
   const top = visible[0]
-  const radiusBtn = useRef<HTMLButtonElement>(null)
+  const shop = useShop(top?.shopId)
+  const theme = shop?.id === top?.shopId ? shop?.theme : undefined
   const exhaustedRef = useDialog<HTMLDivElement>(exhausted !== null && Boolean(profile), () => setExhausted(null))
   const exhaustedTitle = useId()
-  const radiusMenuId = useId()
 
   useEffect(() => {
     if (!profile && !hasShopperPrefs()) navigate('/shopper/setup', { replace: true })
@@ -47,24 +50,25 @@ export function FeedPage() {
   function chooseRadius(km: number | null) {
     setShopperPrefs({ radiusKm: km })
     setPrefs(getShopperPrefs())
-    setRadiusOpen(false)
-    radiusBtn.current?.focus()
   }
 
   async function doLike(product: Product, type: LikeType) {
     setError(null)
+    setBusy(true)
     try {
       if (type === 'super') setSweep((n) => n + 1)
-      await feed.like(product, type)
+      const result = await feed.like(product, type)
+      if (result.kind === 'pending' && profile?.superSwipes) setUpgrade(product)
       setLastDirection('right')
       void haptic('medium')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not like')
-    }
+    } finally { setBusy(false) }
   }
 
   function swipe(direction: SwipeDirection) {
-    if (!top || pending) return
+    if (!top || loginOpen || busy) return
+    dismissPrompt()
     setDrag(0)
     if (direction === 'left') {
       setLastDirection('left')
@@ -73,7 +77,10 @@ export function FeedPage() {
       return
     }
     if (!profile) {
-      setPending(top)
+      // Kept with the guest session; reviewed in the Bag after sign-in.
+      setLastDirection('right')
+      void feed.keepForLater(top, top.superOnly ? 'super' : 'swipe').catch(() => undefined)
+      setLoginOpen(true)
       return
     }
     if (!fullAccess(profile)) {
@@ -89,55 +96,42 @@ export function FeedPage() {
       setExhausted('swipes')
       return
     }
-    setUpgrade(top)
     void doLike(top, 'swipe')
   }
 
-  // Once a guest logs in, finish the swipe they were making.
-  useEffect(() => {
-    if (pending && profile) {
-      const product = pending
-      setPending(null)
-      void doLike(product, product.superOnly ? 'super' : 'swipe')
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile, pending])
 
+  const outcome = feed.lastOutcome
+  const promptId = upgrade?.id ?? feed.lastPassed?.id ?? outcome?.product.id
+  const [paused, setPaused] = useState(false)
+  function dismissPrompt() {
+    setUpgrade(null)
+    feed.dismissUndo()
+    feed.dismissOutcome()
+    setPaused(false)
+  }
+  const expirePrompt = useEffectEvent(dismissPrompt)
   useEffect(() => {
-    if (!upgrade) return
-    const t = setTimeout(() => setUpgrade(null), 5000)
+    if (!promptId || paused) return
+    const t = setTimeout(() => expirePrompt(), 6500)
     return () => clearTimeout(t)
-  }, [upgrade])
-
-  useEffect(() => {
-    if (!feed.lastOutcome) return
-    const t = setTimeout(feed.dismissOutcome, 2600)
-    return () => clearTimeout(t)
-  }, [feed.lastOutcome, feed.dismissOutcome])
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const t = e.target
-      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable)) return
-      // Leave the arrows alone while a sheet or menu is open.
-      if (pending || exhausted || buyOpen || radiusOpen) return
-      if (e.key === 'ArrowRight') swipe('right')
-      if (e.key === 'ArrowLeft') swipe('left')
-      if (e.key === 'ArrowUp' && top && profile) void superSwipe(top)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [promptId, paused, outcome])
 
   async function superSwipe(product: Product) {
-    if (!profile) return setPending(product)
+    if (!profile) {
+      setLastDirection('right')
+      void feed.keepForLater(product, 'super').catch(() => undefined)
+      setLoginOpen(true)
+      return
+    }
     if (!fullAccess(profile)) return setError('Your parent or guardian needs to confirm your account before you can super swipe.')
     if (profile.superSwipes <= 0) {
       setExhausted('super')
       return
     }
-    const wasUpgrade = upgrade?.id === product.id
-    setUpgrade(null)
+    if (busy) return
+    const wasUpgrade = !product.superOnly && upgrade?.id === product.id
+    dismissPrompt()
+    setBusy(true)
     setError(null)
     try {
       setSweep((n) => n + 1)
@@ -147,14 +141,45 @@ export function FeedPage() {
       void haptic('medium')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not super swipe')
-    }
+    } finally { setBusy(false) }
   }
 
-  if (feed.loading) return <FeedSkeleton />
-  const outcome = feed.lastOutcome
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const t = e.target
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable)) return
+      // Leave the arrows alone while a sheet or menu is open.
+      if (loginOpen || exhausted || buyOpen || busy || document.querySelector('[aria-modal=true]')) return
+      if (e.key === 'Escape') dismissPrompt()
+      if (e.key === 'ArrowRight') swipe('right')
+      if (e.key === 'ArrowLeft') swipe('left')
+      if (e.key === 'ArrowUp' && top) void superSwipe(top)
+      if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && feed.lastPassed) {
+        e.preventDefault()
+        feed.undo()
+        setPaused(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
+  if (feed.loading) return <FeedSkeleton />
   return (
-    <div className="relative flex flex-1 flex-col">
+    <div className="market-layout">
+      <aside className="market-sidebar">
+        <span className="market-label">Explore</span>
+        <h2>Near you</h2>
+        <Link className="area-link" to="/shopper/setup"><MapPin size={18}/>{areaLabel(center) || 'Choose an area'} <ArrowUpRight size={16}/></Link>
+        <label className="market-search"><Search size={17}/><input type="search" placeholder="Search this deck" aria-label="Search this deck" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
+        <div className="market-label">Distance</div>
+        <div className="radii">{[2,5,10,null].map((km) => <button key={km ?? 'auto'} aria-pressed={prefs.radiusKm === km} onClick={() => chooseRadius(km)}>{km ? km + ' km' : 'Auto'}</button>)}</div>
+        <Link className="area-link" to="/shopper/setup">Edit interests <ArrowUpRight size={16}/></Link>
+        <button disabled={!feed.rejectedCount && feed.mode === 'fresh'} className="area-link" onClick={() => { dismissPrompt(); setSearch(''); if (feed.mode === 'fresh') feed.startReview(); else feed.exitReview() }}>
+          <Undo2 size={18}/>{feed.mode === 'fresh' ? 'Passed · ' + feed.rejectedCount : 'Back to discover'}
+        </button>
+      </aside>
+      <div className="deck-column">
       {/* Side overlays driven by drag progress */}
       {/* Light spilling in from the edges while dragging: red from the left, green from the right */}
       <div className="edge-light edge-light-nope pointer-events-none fixed inset-y-0 left-0 z-20 w-[26vw]" style={{ opacity: Math.min(1, Math.max(0, -drag) * 1.2) }} />
@@ -165,56 +190,61 @@ export function FeedPage() {
         <div key={top.id} className="ambient pointer-events-none fixed inset-0 z-0" style={{ backgroundImage: `url(${top.imageUrls[0]})` }} aria-hidden="true" />
       )}
 
-      <div className="mx-auto mt-1 flex w-full max-w-sm items-center justify-center gap-1.5 px-4 md:max-w-md">
-        <button type="button" onClick={() => navigate('/shopper/setup')} className="flex min-h-8 items-center gap-1 rounded border-2 border-line bg-white px-2 py-0.5 font-mono text-[11px] tracking-[0.053em] text-charcoal uppercase hover:border-charcoal" aria-label={center ? `Area: ${areaLabel(center)}. Change area` : 'Set your area'}>
-          <MapPin {...ICON} size={12} aria-hidden="true" /> {center ? areaLabel(center) : 'Set area'}
-        </button>
-        <div className="relative" onKeyDown={(e) => { if (e.key === 'Escape' && radiusOpen) { e.stopPropagation(); setRadiusOpen(false); radiusBtn.current?.focus() } }}>
-          <button
-            ref={radiusBtn}
-            type="button"
-            onClick={() => setRadiusOpen((o) => !o)}
-            aria-expanded={radiusOpen}
-            aria-controls={radiusMenuId}
-            aria-label={`Search radius: ${feed.effectiveRadius ? `within ${feed.effectiveRadius} km` : prefs.radiusKm ? `within ${prefs.radiusKm} km` : 'automatic'}. Change radius`}
-            className="min-h-8 rounded border-2 border-line bg-white px-2 py-0.5 font-mono text-[11px] tracking-[0.053em] text-charcoal uppercase hover:border-charcoal"
-          >
-            {feed.effectiveRadius ? `≤ ${feed.effectiveRadius} km` : prefs.radiusKm ? `≤ ${prefs.radiusKm} km` : 'Auto'}
-          </button>
-          {radiusOpen && (
-            <ul id={radiusMenuId} className="absolute left-0 z-30 mt-1 w-40 border-2 border-line bg-white font-mono text-[12px]">
-              <li><button type="button" autoFocus aria-pressed={prefs.radiusKm === null} onClick={() => chooseRadius(null)} className="block min-h-10 w-full px-3 py-2 text-left hover:bg-canvas">Auto (widen)</button></li>
-              {RADIUS_STEPS_KM.map((km) => (
-                <li key={km}><button type="button" aria-pressed={prefs.radiusKm === km} onClick={() => chooseRadius(km)} className="block min-h-10 w-full px-3 py-2 text-left hover:bg-canvas">Within {km} km</button></li>
-              ))}
-            </ul>
-          )}
+      {feed.mode === 'review' && top && (
+        <div className="relative z-10 mx-auto mt-2 flex w-full max-w-sm items-center justify-between gap-2 px-4 md:max-w-md">
+          <p className="font-mono text-[12px] tracking-[0.053em] text-charcoal uppercase">Reviewing rejections · {feed.queue.length} left</p>
+          <button type="button" onClick={feed.exitReview} className="min-h-8 text-[13px] font-bold text-link underline">Stop reviewing</button>
         </div>
-      </div>
+      )}
       <div className="relative z-10 mx-auto w-full max-w-sm px-4 pt-2 md:max-w-md"><ErrorBanner message={error ?? feed.error} /></div>
 
       <h1 className="sr-only">Products near you</h1>
       <p className="sr-only">Use the Pass, Super swipe and Like buttons below the card, or the left, up and right arrow keys. Press Enter on the card to see its price and details.</p>
-      <div className="relative z-10 mx-auto mt-3 w-full max-w-sm px-4 md:max-w-md" style={{ height: 'min(60vh, 600px)' }}>
+      <div
+        className="deck-space relative z-10 mx-auto w-full"
+        data-review={feed.mode === 'review' && !!top}
+      >
         <div className="relative h-full w-full">
           <AnimatePresence custom={lastDirection}>
             {visible.map((p, i) => (
-              <SwipeCard key={p.id} product={p} index={i} isTop={i === 0} onSwipe={swipe} onDrag={i === 0 ? setDrag : undefined} />
+              <SwipeCard key={p.id} product={p} index={i} isTop={i === 0} frame={i === 0 ? theme?.frame : 'none'} badge={i === 0 ? theme?.badge : null} onSwipe={swipe} onDrag={i === 0 ? setDrag : undefined} />
             ))}
           </AnimatePresence>
           {!top && (
-            <div className="absolute inset-0 flex items-center border border-dashed border-faded-gray bg-white">
-              <EmptyState
-                icon={<Map size={28} strokeWidth={1.75} absoluteStrokeWidth />}
-                title={feed.nearbyCount === 0 && center ? 'Nothing nearby yet' : "You've seen everything nearby"}
-                body={feed.nearbyCount === 0 && center ? `No sellers within ${feed.effectiveRadius ?? prefs.radiusKm ?? 50} km of ${areaLabel(center)}.` : 'Check your bag or come back later.'}
-                action={
-                  <div className="flex gap-2">
-                    {prefs.radiusKm && prefs.radiusKm < 50 && <Button onClick={() => chooseRadius(null)}>Widen radius</Button>}
-                    <Button variant="secondary" onClick={() => navigate('/shopper/setup')}>Change area</Button>
-                  </div>
-                }
-              />
+            <div className="absolute inset-0 flex items-center overflow-y-auto rounded-2xl border-2 border-dashed border-faded-gray bg-white">
+              {search ? <EmptyState icon={<Search />} title="No matching cards" body="Try a different name or tag." action={<Button onClick={() => setSearch('')}>Clear search</Button>} /> : feed.nearbyCount === 0 && center ? (
+                <EmptyState
+                  icon={<Map size={28} strokeWidth={1.75} absoluteStrokeWidth />}
+                  title="Nothing nearby yet"
+                  body={`No sellers within ${feed.effectiveRadius ?? prefs.radiusKm ?? 50} km of ${areaLabel(center)}.`}
+                  action={
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {prefs.radiusKm && prefs.radiusKm < 50 && <Button onClick={() => chooseRadius(null)}>Widen radius</Button>}
+                      <Button variant="secondary" onClick={() => navigate('/shopper/setup')}>Change area</Button>
+                    </div>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<Map size={28} strokeWidth={1.75} absoluteStrokeWidth />}
+                  title={feed.mode === 'review' ? "That's all your rejections" : "You've seen everything nearby"}
+                  body={
+                    feed.mode === 'review'
+                      ? 'New products show up here as sellers add them. You can also look in another area.'
+                      : feed.rejectedCount > 0
+                        ? `Give the ${feed.rejectedCount} product${feed.rejectedCount === 1 ? '' : 's'} you passed on another look, or try another area.`
+                        : 'Try another area, or come back later for new products.'
+                  }
+                  action={
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {feed.mode === 'fresh' && feed.rejectedCount > 0 && <Button onClick={feed.startReview}>Review rejections ({feed.rejectedCount})</Button>}
+                      {feed.mode === 'review' && <Button onClick={feed.exitReview}>Done reviewing</Button>}
+                      {prefs.radiusKm && prefs.radiusKm < 50 && <Button variant="secondary" onClick={() => chooseRadius(null)}>Widen radius</Button>}
+                      <Button variant="secondary" onClick={() => navigate('/shopper/setup')}>Change area</Button>
+                    </div>
+                  }
+                />
+              )}
             </div>
           )}
         </div>
@@ -222,54 +252,44 @@ export function FeedPage() {
 
       {/* Buttons for everything the drag does: nobody has to swipe to shop. */}
       {top && (
-        <div className="relative z-10 mx-auto mt-4 flex items-center justify-center gap-5" role="group" aria-label={`Actions for ${top.title}`}>
-          <button type="button" onClick={() => swipe('left')} className="action-btn action-btn-sm text-nope" aria-label={`Pass on ${top.title}`}>
+        <div className="deck-actions relative z-10 mx-auto flex items-center justify-center gap-5" role="group" aria-label={`Actions for ${top.title}`}>
+          <button type="button" onClick={() => swipe('left')} disabled={busy} className="action-btn action-btn-sm text-nope" aria-label={`Pass on ${top.title}`}>
             <X size={26} strokeWidth={2.5} absoluteStrokeWidth aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => void superSwipe(top)} className="action-btn action-btn-sm text-super" aria-label={`Super swipe ${top.title}: reserve it and chat now`}>
+          <button type="button" onClick={() => void superSwipe(top)} disabled={busy} className="action-btn action-btn-sm text-super" aria-label={`Super swipe ${top.title}: reserve it and chat now`}>
             <HeartPlus size={26} strokeWidth={2.25} absoluteStrokeWidth />
           </button>
-          <button type="button" onClick={() => swipe('right')} className="action-btn text-swipe" aria-label={top.superOnly ? `Like ${top.title} (super swipes only)` : `Like ${top.title}`}>
+          <button type="button" onClick={() => swipe('right')} disabled={busy} className="action-btn text-swipe" aria-label={top.superOnly ? `Like ${top.title} (super swipes only)` : `Like ${top.title}`}>
             <Heart size={30} strokeWidth={2.25} absoluteStrokeWidth fill="currentColor" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* Super swipe prompt: a circular button with a 5 s countdown, after a right swipe */}
-      <AnimatePresence>
-        {upgrade && profile && (
-          <motion.div key={upgrade.id} initial={{ y: 40, opacity: 0, scale: 0.9 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 40, opacity: 0, scale: 0.9 }} className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+var(--safe-bottom))] z-40 flex flex-col items-center gap-2">
-            <p className="rounded-xl border-2 border-faded-gray bg-white px-3 py-1.5 text-[15px] font-bold text-charcoal">Upgrade to super swipe?</p>
-            <button type="button" onClick={() => void superSwipe(upgrade)} disabled={profile.superSwipes <= 0} className="super-ring pointer-events-auto relative flex h-20 w-20 items-center justify-center rounded-full bg-white text-super disabled:opacity-50" aria-label={`Upgrade ${upgrade.title} to a super swipe (${profile.superSwipes} left)`}>
-              <svg className="absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 80 80" aria-hidden="true">
-                <circle cx="40" cy="40" r="36" fill="none" stroke="#d6d9d5" strokeWidth="5" />
-                <circle cx="40" cy="40" r="36" fill="none" strokeWidth="5" strokeLinecap="round" pathLength="100" className="super-ring-progress" />
-              </svg>
-              <HeartPlus size={34} strokeWidth={2.5} absoluteStrokeWidth />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Outcome toast */}
-      <AnimatePresence>
-        {outcome && !upgrade && (
-          <motion.div role="status" initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 60, opacity: 0 }} className="fixed inset-x-4 bottom-[calc(5.5rem+var(--safe-bottom))] z-40 mx-auto max-w-sm border-2 border-teal bg-white p-3">
-            {outcome.outcome.kind === 'matched' ? (
-              <>
-                <p className="font-mono text-[12px] text-link uppercase">{outcome.type === 'super' ? 'Reserved for you' : 'Matched'}</p>
-                <p className="text-[14px] text-charcoal">You can chat with {outcome.product.shopName || outcome.product.vendorName} about {outcome.product.title}.</p>
-                <Link to={`/bag/chat/${outcome.outcome.matchId}`} className="mt-1 inline-block py-1 font-mono text-[12px] text-link uppercase underline">Open chat with the seller</Link>
-              </>
-            ) : (
-              <>
-                <p className="font-mono text-[12px] text-pencil-gray uppercase">Liked · waiting for the seller</p>
-                <p className="text-[14px] text-charcoal">{outcome.product.shopName || outcome.product.vendorName} will see your like. Super swipes skip the wait.</p>
-              </>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <div className="deck-feedback" aria-live="polite">
+        {promptId && <div key={promptId} className="deck-prompt" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+          onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
+          {upgrade ? <button onClick={() => void superSwipe(upgrade)} aria-label={`Use 1 super swipe on ${upgrade.title}`}>
+            <HeartPlus size={18}/>{upgrade.superOnly ? 'Reserve' : 'Upgrade'} · 1 super
+          </button> : feed.lastPassed ? <button onClick={() => { feed.undo(); dismissPrompt() }} aria-label={`Undo pass on ${feed.lastPassed.title}`}><Undo2 size={18}/> Undo pass</button>
+            : outcome?.outcome.kind === 'matched' ? <Link to={`/bag/chat/${outcome.outcome.matchId}`}>{outcome.type === 'super' ? 'Reserved' : 'Matched'} · Chat <ArrowUpRight size={16}/></Link>
+            : <Link to="/bag"><Heart size={16}/> Like sent</Link>}
+          <button aria-label="Dismiss" onClick={dismissPrompt}><X size={15}/></button>
+        </div>}
+      </div>
+      </div>
+      <aside className="market-context">
+        {top && <>
+          <span className="market-label">From the shop</span>
+          <Link className="shop-jump" to={`/shop/${top.shopId}`}><Store/><strong>{top.shopName}</strong><ArrowUpRight size={18}/></Link>
+          <p>{shop?.id === top.shopId ? shop.description : top.area}</p>
+          <Link to={`/product/${top.id}`} className="area-link">Product details <ArrowUpRight size={16}/></Link>
+        </>}
+        {filtered.length > 1 && <><div className="market-label">Up next</div>
+        {filtered.slice(1,4).map((p) => <Link className="up-next" key={p.id} to={`/product/${p.id}`}>
+          <ProductImage src={p.imageUrls[0]} alt="" className="h-16 w-14 rounded-lg"/>
+          <span><strong>{p.title}</strong><small>{priceRange(p)}</small>{Number.isFinite(p.distanceKm) && <small>{formatDistance(p.distanceKm)}</small>}</span>
+        </Link>)}</>}
+      </aside>
 
       {/* Out of swipes / super-only overlay */}
       <AnimatePresence>
@@ -297,7 +317,7 @@ export function FeedPage() {
                       <Button onClick={() => { setExhausted(null); void superSwipe(top) }}><HeartPlus {...ICON} size={16} /> Use a super swipe ({profile.superSwipes})</Button>
                     )}
                     <Button variant={profile.superSwipes > 0 ? 'secondary' : 'primary'} onClick={() => { setExhausted(null); setBuyOpen('swipes') }}>Buy swipes</Button>
-                    {isWeb() && !profile.appBonusGranted && (
+                    {isWeb() && APK_URL && !profile.appBonusGranted && (
                       <a href={APK_URL} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 rounded-xl border-2 border-faded-gray px-4 py-3 text-[13px] font-bold text-charcoal uppercase bg-white">
                         <Download {...ICON} size={16} aria-hidden="true" /> Get the Android app · 2 free super swipes
                       </a>
@@ -312,7 +332,14 @@ export function FeedPage() {
       </AnimatePresence>
 
       <AnimatePresence>{buyOpen && profile && <BuySwipesSheet kind={buyOpen} onClose={() => setBuyOpen(null)} />}</AnimatePresence>
-      <LoginSheet open={pending !== null && !profile} onClose={() => setPending(null)} onDone={() => undefined} then="like" />
+      <LoginSheet
+        open={loginOpen && !profile}
+        onClose={() => setLoginOpen(false)}
+        onDone={() => setLoginOpen(false)}
+        title="Log in to review your likes"
+        body="Review saved likes in your Bag. Only sent likes cost a swipe."
+        then="send like"
+      />
     </div>
   )
 }

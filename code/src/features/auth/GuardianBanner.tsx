@@ -8,6 +8,7 @@ export function GuardianBanner({ profile }: { profile: UserProfile | null }) {
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   if (!profile || fullAccess(profile)) return null
+  if (!profile.ageGroup || !profile.guardianStatus) return <p role="status" className="p-3 text-sm">Your age details need review. Contact Help &amp; support to restore access.</p>
   const declined = profile.guardianStatus === 'declined'
 
   async function resend() {
@@ -31,7 +32,7 @@ export function GuardianBanner({ profile }: { profile: UserProfile | null }) {
       <p className="mt-1 text-[14px] text-charcoal">
         {declined
           ? 'You can keep browsing, but this account will be deleted.'
-          : `We emailed ${profile.guardianEmail ?? 'them'}. Once they confirm, you can like products, chat, buy and sell. Until then you can browse.`}
+          : `We emailed ${profile.guardianEmail ?? 'them'}. Once they confirm, you can like products and chat. Only adults can sell or make purchases. Until then you can browse.`}
       </p>
       {!declined && (
         <div className="mt-2 flex items-center gap-3">

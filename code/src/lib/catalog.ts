@@ -9,7 +9,7 @@ export const APP_BONUS_SUPER = 2
 export const UPLOADS_PER_TOKEN = 10
 export const FREE_TOKENS = 1
 
-export type FrameStyle = 'none' | 'lime' | 'bone' | 'double' | 'dashed'
+export type FrameStyle = 'none' | 'lime' | 'bone' | 'double' | 'dashed' | 'marigold' | 'indigo' | 'rose'
 
 export interface Bundle {
   qty: number
@@ -43,10 +43,13 @@ export interface Decoration {
   badge?: string
 }
 export const DECORATIONS: Decoration[] = [
-  { id: 'frame-lime', name: 'Surveyor frame', blurb: 'Lime hairline around every product card.', price: 149, frame: 'lime' },
-  { id: 'frame-bone', name: 'Vellum frame', blurb: 'Thick bone border, editorial look.', price: 149, frame: 'bone' },
-  { id: 'frame-double', name: 'Double rule', blurb: 'Two thin rules, like a print catalogue.', price: 199, frame: 'double' },
-  { id: 'frame-dashed', name: 'Survey dashes', blurb: 'Dashed survey-marker outline.', price: 99, frame: 'dashed' },
+  { id: 'frame-lime', name: 'Citrus', blurb: 'Lime hairline around every product card.', price: 149, frame: 'lime' },
+  { id: 'frame-bone', name: 'Ivory', blurb: 'Thick bone border, editorial look.', price: 149, frame: 'bone' },
+  { id: 'frame-double', name: 'Brass inlay', blurb: 'Two thin rules, like a print catalogue.', price: 199, frame: 'double' },
+  { id: 'frame-dashed', name: 'Saddle stitch', blurb: 'Dashed survey-marker outline.', price: 99, frame: 'dashed' },
+  { id: 'frame-marigold', name: 'Marigold', blurb: 'Saffron flowers on deep green.', price: 199, frame: 'marigold' },
+  { id: 'frame-indigo', name: 'Jaipur blue', blurb: 'Indigo and ivory tiles.', price: 199, frame: 'indigo' },
+  { id: 'frame-rose', name: 'Rose silk', blurb: 'Iridescent pink satin.', price: 149, frame: 'rose' },
   { id: 'badge-studio', name: '“Studio” badge', blurb: 'A mono STUDIO tag on your cards.', price: 249, badge: 'Studio' },
   { id: 'badge-original', name: '“Original” badge', blurb: 'Marks hand-made originals.', price: 249, badge: 'Original' },
 ]

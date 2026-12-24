@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { SUPPORT_EMAIL } from '@/legal/policy'
 import { Button, ErrorBanner, Textarea, cx } from '@/components/ui'
 import { CircleAlert, ICON_SM } from '@/components/icons'
 import { useDialog } from '@/components/useDialog'
@@ -15,7 +15,6 @@ const NOUN: Record<ReportTarget, string> = { product: 'listing', shop: 'shop', u
  */
 export function ReportButton({ type, id, label, className }: { type: ReportTarget; id: string; label: string; className?: string }) {
   const { profile } = useAuth()
-  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState<ReportReason | null>(null)
   const [details, setDetails] = useState('')
@@ -51,7 +50,10 @@ export function ReportButton({ type, id, label, className }: { type: ReportTarge
         type="button"
         onClick={(e) => {
           e.stopPropagation()
-          if (!profile) return navigate('/login')
+          if (!profile) {
+            window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Window report – ' + type + ' ' + id)}`
+            return
+          }
           setOpen(true)
           setDone(false)
           setError(null)
@@ -59,7 +61,7 @@ export function ReportButton({ type, id, label, className }: { type: ReportTarge
         onKeyDown={(e) => e.stopPropagation()}
         className={cx('inline-flex min-h-8 items-center gap-1 text-[13px] font-bold text-pencil-gray underline', className)}
       >
-        <CircleAlert {...ICON_SM} size={14} aria-hidden="true" /> Report<span className="sr-only"> this {NOUN[type]}: {label}</span>
+        <CircleAlert {...ICON_SM} size={14} aria-hidden="true" /> {profile ? 'Report' : 'Report by email'}<span className="sr-only"> this {NOUN[type]}: {label}</span>
       </button>
       {open && (
         <>

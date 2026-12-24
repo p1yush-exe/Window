@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import { cx } from '@/components/ui'
-import { ArrowLeftRight, Heart, HeartPlus, ICON, ShoppingBag, User } from '@/components/icons'
+import { Compass, Store, ArrowLeftRight, Heart, HeartPlus, ICON, ShoppingBag, User } from '@/components/icons'
 import { useAuth } from '@/features/auth/AuthProvider'
 import { LoginSheet } from '@/features/auth/LoginSheet'
 import { GuardianBanner } from '@/features/auth/GuardianBanner'
 import { BuySwipesSheet } from '@/features/economy/BuySwipesSheet'
 import { grantAppBonus, grantDailySwipes, listenMatches } from '@/lib/db'
 import { setMode } from '@/lib/mode'
-import { isApp } from '@/lib/platform'
+import { isApp, isWeb } from '@/lib/platform'
 import { todayKey } from '@/lib/types'
 
 /**
@@ -38,6 +38,7 @@ export function ShopperShell() {
   }, [profile])
 
   function switchToSeller() {
+    if (isWeb() && import.meta.env.MODE !== 'preview') return navigate('/vendor/download')
     if (!profile) return setLoginOpen(true)
     if (profile.hasShop) {
       setMode('vendor')
@@ -53,7 +54,16 @@ export function ShopperShell() {
   const onMe = location.pathname.startsWith('/me')
 
   return (
-    <div className="relative flex min-h-dvh flex-col bg-canvas">
+    <div className="shopper-shell relative flex min-h-dvh flex-col bg-canvas">
+      <header className="shopper-nav">
+        <NavLink to="/feed" className="setup-sign" aria-label="Window home">WINDOW</NavLink>
+        <nav aria-label="Shopper">
+          <NavLink to="/feed"><Compass/> Discover</NavLink>
+          <NavLink to="/bag"><ShoppingBag/> Bag {unread > 0 && <b>{unread}</b>}</NavLink>
+          <NavLink to="/me"><User/> Profile</NavLink>
+        </nav>
+        <NavLink className="go-sell" to="/vendor/download"><Store/> Sell on Window</NavLink>
+      </header>
       <a href="#main" className="skip-link">Skip to content</a>
       {/* Top-left notch: counters */}
       <motion.div className={cx('notch notch-tl origin-top-left', empty && onFeed && 'is-active')} animate={{ scale: empty && onFeed ? 1.12 : 1 }} transition={{ type: 'spring', stiffness: 300, damping: 18 }}>

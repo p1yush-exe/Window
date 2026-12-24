@@ -13,28 +13,6 @@ export const DEFAULT_CENTER: LatLng = { lat: 30.3398, lng: 76.3869 }
 const LOCATION_OFF = 'Location is switched off on this phone. Turn it on in quick settings and try again, or search for your area instead.'
 const INSECURE = 'This page is opened over plain http, so the browser blocks GPS and the camera. Use the Window app or an https address, or search for your area instead.'
 
-/**
- * Asks for location permission up front (after a tap, so the OS dialog is expected),
- * without waiting for a fix. Safe to call repeatedly.
- */
-export async function requestLocationPermission(): Promise<'granted' | 'denied' | 'prompt' | 'unavailable'> {
-  if (Capacitor.isNativePlatform()) {
-    try {
-      const { Geolocation } = await import('@capacitor/geolocation')
-      const cur = await Geolocation.checkPermissions()
-      if (cur.location === 'granted' || cur.coarseLocation === 'granted') return 'granted'
-      const perm = await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] })
-      return perm.location === 'granted' || perm.coarseLocation === 'granted' ? 'granted' : perm.location === 'denied' ? 'denied' : 'prompt'
-    } catch {
-      return 'unavailable'
-    }
-  }
-  if (typeof navigator === 'undefined' || !navigator.geolocation || !window.isSecureContext) return 'unavailable'
-  return new Promise((resolve) => {
-    navigator.geolocation.getCurrentPosition(() => resolve('granted'), (e) => resolve(e.code === e.PERMISSION_DENIED ? 'denied' : 'prompt'), { timeout: 8000, maximumAge: 600000 })
-  })
-}
-
 export async function getCurrentPosition(): Promise<LatLng> {
   if (Capacitor.isNativePlatform()) {
     const { Geolocation } = await import('@capacitor/geolocation')
@@ -73,7 +51,7 @@ interface NominatimAddress {
 }
 
 function areaOf(a: Record<string, string>): string | undefined {
-  return a.neighbourhood || a.suburb || a.quarter || a.road || a.village || a.town || a.city || a.county
+  return a.neighbourhood || a.suburb || a.quarter || a.village || a.town || a.city || a.county
 }
 
 function formatAddress(j: NominatimAddress, p: LatLng): string {
@@ -138,8 +116,14 @@ export function mapsLink(p: LatLng) {
  * Data minimisation for shoppers: the feed only needs a rough centre, so keep the
  * position to about 1 km (2 decimal places) and only the area name, never the street.
  */
-export function coarseLocation(loc: StoreLocation): StoreLocation {
-  const area = areaLabel(loc)
+export function roundedPoint(p: LatLng): LatLng {
   const round = (v: number) => Math.round(v * 100) / 100
-  return { lat: round(loc.lat), lng: round(loc.lng), address: area, ...(loc.area ? { area: loc.area } : {}) }
+  return { lat: round(p.lat), lng: round(p.lng) }
+}
+
+export function coarseLocation(loc: StoreLocation): StoreLocation {
+  const p = roundedPoint(loc)
+  // An address may be a street, building, or raw GPS fallback. Never copy it into shopper prefs.
+  const area = loc.area?.trim()
+  return { ...p, address: area || `${p.lat.toFixed(2)}, ${p.lng.toFixed(2)}`, ...(area ? { area } : {}) }
 }

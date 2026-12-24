@@ -4,12 +4,13 @@
  * seller accepts → chat → super swipe matches instantly → auto-matcher → availability → review.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import { createUserWithEmailAndPassword, signInAnonymously, signInWithEmailAndPassword, signOut } from 'firebase/auth'
 import { getDoc, updateDoc } from 'firebase/firestore'
+import { consentRecord } from '@/lib/consent'
 import { auth } from '@/lib/firebase'
 import {
-  acceptLike, createProduct, createProfile, createShop, createVendor, fetchLocalProducts, getMatch, getProduct, getProfile, getReview, getShop, getVendor,
-  createOrder, listenMessages, listenNotifications, listenVendorLikes, loadSwipedIds, markMatchRead, recordLike, recordPass, refs, refundSuperSwipe, sendMessage, setAvailability, upsertReview, verifyPayment,
+  acceptLike, createProduct, createProfile, createShop, requestSellerCode, verifySeller, fetchLocalProducts, getMatch, getProduct, getProfile, getReview, getShop, getVendor,
+  claimGuestSession, createOrder, deleteProduct, listenMessages, loadSwipeRows, queueGuestLike, listenNotifications, listenVendorLikes, loadSwipedIds, markMatchRead, recordLike, recordPass, refs, refundSuperSwipe, sendMessage, setAvailability, upsertReview, verifyPayment,
 } from '@/lib/db'
 import { likeIdFor, type AppNotification, type Like, type Message, type Product, type PurchaseItem, type Shop, type UserProfile, type Vendor } from '@/lib/types'
 
@@ -46,14 +47,17 @@ const refreshBuyer = async () => { buyer = (await getProfile(buyerUid))! }
 
 beforeAll(async () => {
   vendorUid = (await createUserWithEmailAndPassword(auth, vendorEmail, PASSWORD)).user.uid
-  await createProfile(vendorUid, 'vendor', 'E2E Vendor')
-  await createVendor(vendorUid, { ownerName: 'E2E Vendor', ownerEmail: vendorEmail, ownerPhone: '9999999999', phoneVerified: true, emailVerified: true })
+  await createProfile(vendorUid, 'vendor', 'E2E Vendor', { consent: consentRecord(), ageGroup: 'adult' })
+  await requestSellerCode('9999999999')
+  await expect(verifySeller('9999999999', '0000', 'E2E Vendor')).rejects.toThrow()
+  await verifySeller('9999999999', '123456', 'E2E Vendor')
+  await expect(verifySeller('9999999999', '123456', 'E2E Vendor')).rejects.toThrow()
   const shopId = await createShop(vendorUid, { name: 'E2E Store', description: 't', tags: ['clothing', 'hand-made'], website: null, storefrontUrl: null, logoUrl: null, location: { lat: 30.34, lng: 76.39, address: 'Patiala', area: 'Patiala' }, autoMessage: 'Welcome to E2E Store!' })
   vendor = (await getVendor(vendorUid))!
   shop = (await getShop(shopId))!
   await signOut(auth)
   buyerUid = (await createUserWithEmailAndPassword(auth, buyerEmail, PASSWORD)).user.uid
-  await createProfile(buyerUid, 'buyer', 'E2E Buyer', { location: { lat: 30.35, lng: 76.4, address: 'Near' }, interests: ['clothing'] })
+  await createProfile(buyerUid, 'buyer', 'E2E Buyer', { consent: consentRecord(), ageGroup: 'adult', location: { lat: 30.35, lng: 76.4, address: 'Near' }, interests: ['clothing'] })
   await refreshBuyer()
 })
 afterAll(async () => { await signOut(auth) })
@@ -62,7 +66,7 @@ describe('Window end-to-end', () => {
   it('seller lists two products; uploads are spent from the free token', async () => {
     await as(vendorEmail)
     expect(vendor.tokens).toBe(1)
-    const base = { description: 'd', tags: ['kurta', 'clothing'], priceMin: 800, priceMax: 1200, currency: 'INR', imageUrls: ['https://example.com/a.jpg'], availability: 'in_stock' as const, paymentModes: ['upi', 'cash'] as const, superOnly: false }
+    const base = { description: 'd', tags: ['kurta', 'clothing'], origin: 'India', saleTerms: 'Pickup only. Returns within seven days. No warranty.', sellerCare: 'Shop, Delhi, care@example.org', priceMin: 800, priceMax: 1200, currency: 'INR', imageUrls: ['https://example.com/a.jpg'], availability: 'in_stock' as const, paymentModes: ['upi', 'cash'] as const, superOnly: false }
     const r1 = await createProduct(vendor, shop, { ...base, title: `E2E Kurta ${run}`, paymentModes: ['upi', 'cash'] })
     expect(r1.productCode).toMatch(/^WN-/)
     vendor = (await getVendor(vendorUid))!
@@ -83,7 +87,7 @@ describe('Window end-to-end', () => {
     const near = await fetchLocalProducts({ lat: 30.35, lng: 76.4 }, 10)
     expect(near.some((p) => p.id === product.id)).toBe(true)
     expect((await fetchLocalProducts({ lat: 31.6, lng: 74.9 }, 10)).some((p) => p.id === product.id)).toBe(false)
-    await recordPass(buyer, superProduct)
+    await recordPass(buyer.uid, superProduct)
     await refreshBuyer()
     expect(buyer.swipes).toBe(5)
     const outcome = await recordLike(buyer, product, 'swipe')
@@ -130,7 +134,9 @@ describe('Window end-to-end', () => {
     expect((await getMatch(likeIdFor(buyerUid, superProduct.id)))!.likeType).toBe('super')
     // The product is now reserved for this buyer and gone from other shoppers' feeds
     const claimed = (await getProduct(superProduct.id))!
-    expect(claimed.claimedBy).toBe(buyerUid)
+    expect(claimed.reserved).toBe(true)
+    expect(claimed).not.toHaveProperty('claimedBy')
+    expect(claimed).not.toHaveProperty('claimedByName')
     await as(vendorEmail)
     const notes = await waitFor<AppNotification[]>((cb) => listenNotifications(vendorUid, cb), (n) => n.some((x) => x.type === 'superswipe'))
     expect(notes.find((x) => x.type === 'superswipe')!.productId).toBe(superProduct.id)
@@ -139,7 +145,7 @@ describe('Window end-to-end', () => {
     const like = { id: likeId, ...(await getDoc(refs.like(likeId))).data() } as Like
     await refundSuperSwipe(like, claimed, 'Sold offline already')
     await expect(refundSuperSwipe({ ...like, refunded: false }, claimed, 'again')).rejects.toThrow(/already/)
-    expect((await getProduct(superProduct.id))!.claimedBy).toBeNull()
+    expect((await getProduct(superProduct.id))!.reserved).toBe(false)
     await as(buyerEmail)
     await refreshBuyer()
     expect(buyer.superSwipes).toBe(5)
@@ -148,7 +154,7 @@ describe('Window end-to-end', () => {
   it('auto-matcher makes plain swipes match instantly', async () => {
     await as(vendorEmail)
     expect((await buyOnServer({ kind: 'autoMatch', shopId: shop.id })).credited).toBe(true)
-    const third = await createProduct((await getVendor(vendorUid))!, (await getShop(shop.id))!, { title: `E2E Auto ${run}`, description: '', tags: ['shirt'], priceMin: null, priceMax: null, currency: 'INR', imageUrls: [], availability: 'in_stock', paymentModes: ['cash'], superOnly: false })
+    const third = await createProduct((await getVendor(vendorUid))!, (await getShop(shop.id))!, { title: `E2E Auto ${run}`, description: '', tags: ['shirt'], origin: 'India', saleTerms: 'Pickup only. Returns within seven days. No warranty.', sellerCare: 'Shop, Delhi, care@example.org', priceMin: 500, priceMax: 500, currency: 'INR', imageUrls: [], availability: 'in_stock', paymentModes: ['cash'], superOnly: false })
     await as(buyerEmail)
     await refreshBuyer()
     const outcome = await recordLike(buyer, (await getProduct(third.id))!, 'swipe')
@@ -167,7 +173,44 @@ describe('Window end-to-end', () => {
   it('a stranger cannot read the chat', async () => {
     await signOut(auth)
     const strangerUid = (await createUserWithEmailAndPassword(auth, `e2e-x-${run}@window.demo`, PASSWORD)).user.uid
-    await createProfile(strangerUid, 'buyer', 'Stranger')
+    await createProfile(strangerUid, 'buyer', 'Stranger', { consent: consentRecord(), ageGroup: 'adult' })
     await expect(getMatch(likeIdFor(buyerUid, product.id))).rejects.toThrow()
+  })
+
+  it('a guest keeps swipes in a guest session; signing up moves them without spending until confirmed', async () => {
+    await signOut(auth)
+    const guest = (await signInAnonymously(auth)).user
+    const target = (await getProduct(product.id))!
+    await queueGuestLike(guest.uid, target, 'swipe')
+    await recordPass(guest.uid, superProduct)
+    const guestToken = await guest.getIdToken()
+    const uid = (await createUserWithEmailAndPassword(auth, `e2e-guest-${run}@window.demo`, PASSWORD)).user.uid
+    await createProfile(uid, 'buyer', 'Guest Convert', { consent: consentRecord(), ageGroup: 'adult' })
+    expect((await claimGuestSession(guestToken)).moved).toBe(2)
+    expect((await loadSwipeRows(uid)).get(target.id)?.status).toBe('queued')
+    const before = (await getProfile(uid))!
+    await recordLike(before, target, 'swipe')
+    expect((await getProfile(uid))!.swipes).toBe(before.swipes - 1)
+    const rows = await loadSwipeRows(uid)
+    expect(rows.get(target.id)?.status).toBe('accepted')
+    expect(rows.get(superProduct.id)?.status).toBe('rejected')
+    // The guest session's token can't be replayed.
+    await expect(claimGuestSession(guestToken)).rejects.toThrow()
+  })
+
+  it('removing a product deletes every swipe row that points at it (cascade)', async () => {
+    await as(vendorEmail)
+    const doomed = await createProduct((await getVendor(vendorUid))!, (await getShop(shop.id))!, { title: `E2E Doomed ${run}`, description: '', tags: ['decor'], origin: 'India', saleTerms: 'Pickup only. Returns within seven days. No warranty.', sellerCare: 'Shop, Delhi, care@example.org', priceMin: 500, priceMax: 500, currency: 'INR', imageUrls: [], availability: 'in_stock', paymentModes: ['cash'], superOnly: false })
+    await as(buyerEmail)
+    await recordPass(buyerUid, { id: doomed.id, tags: ['decor'], vendorTags: [] })
+    expect((await loadSwipeRows(buyerUid)).get(doomed.id)?.status).toBe('rejected')
+    await as(vendorEmail)
+    await deleteProduct(doomed.id)
+    await as(buyerEmail)
+    const deadline = Date.now() + 20_000
+    while ((await loadSwipeRows(buyerUid)).has(doomed.id)) {
+      if (Date.now() > deadline) throw new Error('swipe row was not cascaded')
+      await new Promise((r) => setTimeout(r, 500))
+    }
   })
 })

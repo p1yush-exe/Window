@@ -45,10 +45,10 @@ export function VendorHomePage() {
     }
   }
 
-  async function release(productId: string, likeId: string) {
+  async function release(likeId: string) {
     setBusyId(`rel${likeId}`)
     try {
-      await releaseClaim(productId)
+      await releaseClaim(likeId)
       setToast('Product is back on the market.')
       setTimeout(() => setToast(null), 2500)
     } catch (e) {
@@ -119,7 +119,7 @@ export function VendorHomePage() {
           <ul className="space-y-2">
             {claims.map((l) => {
               const product = products.find((x) => x.id === l.productId)
-              const stillClaimed = product?.claimedBy === l.buyerUid
+              const stillClaimed = product?.reserved && l.reservationActive
               const asking = refundFor === l.id
               return (
                 <li key={l.id} className="flex gap-3 rounded-xl border-2 border-super bg-white p-3">
@@ -137,7 +137,7 @@ export function VendorHomePage() {
                         </Button>
                       )}
                       {stillClaimed && !l.refunded && !asking && (
-                        <Button size="sm" variant="secondary" loading={busyId === `rel${l.id}`} onClick={() => void release(l.productId, l.id)}>
+                        <Button size="sm" variant="secondary" loading={busyId === `rel${l.id}`} onClick={() => void release(l.id)}>
                           Put back on sale (no refund)<span className="sr-only">: {l.productTitle}</span>
                         </Button>
                       )}
@@ -204,7 +204,7 @@ export function VendorHomePage() {
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
                       <AvailabilityBadge value={p.availability} />
-                      {p.claimedBy && <span className="rounded-lg bg-super px-2 py-0.5 text-[11px] font-bold text-white uppercase">Reserved</span>}
+                      {p.reserved && <span className="rounded-lg bg-super px-2 py-0.5 text-[11px] font-bold text-white uppercase">Reserved</span>}
                     </div>
                   </div>
                   <div className="mt-2 flex items-center gap-2">

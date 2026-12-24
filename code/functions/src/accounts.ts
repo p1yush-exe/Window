@@ -14,7 +14,7 @@ import { logger } from 'firebase-functions'
 import { onDocumentCreated } from 'firebase-functions/v2/firestore'
 import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https'
 import { PUBLIC_FUNCTIONS_URL, REGION, SMTP_PASS, SMTP_USER, db, privacyUrl, requireUser, sendEmail, sendTeamEmail } from './common.js'
-import { REPORT_HIDE_THRESHOLD, guardianEmailText, guardianPage } from './safety.js'
+import { currentGuardian, REPORT_HIDE_THRESHOLD, guardianEmailText, guardianPage } from './safety.js'
 
 const TOKEN_DAYS = 7
 
@@ -27,11 +27,24 @@ function functionsBaseUrl() {
 
 async function sendGuardianEmail(uid: string) {
   const ref = db.doc(`users/${uid}`)
-  const u = (await ref.get()).data()
-  if (!u || u.ageGroup !== 'teen' || u.guardianStatus !== 'pending' || typeof u.guardianEmail !== 'string') return false
+  const account = await getAuth().getUser(uid)
   const token = randomBytes(24).toString('hex')
-  await db.doc(`guardianTokens/${token}`).set({ uid, email: u.guardianEmail, createdAt: FieldValue.serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + TOKEN_DAYS * 86_400_000) })
-  await ref.update({ guardianEmailSentAt: FieldValue.serverTimestamp() })
+  const requestId = randomBytes(16).toString('hex')
+  const u = await db.runTransaction(async (tx) => {
+    const data = (await tx.get(ref)).data()
+    if (!data || data.ageGroup !== 'teen' || data.guardianStatus !== 'pending') return null
+    const email = data.guardianEmail
+    if (typeof email !== 'string' || !/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(email) || email.toLowerCase() === account.email?.toLowerCase()) {
+      throw new HttpsError('invalid-argument', 'Use a different email belonging to your guardian.')
+    }
+    if (data.guardianEmailSentAt instanceof Timestamp && Date.now() - data.guardianEmailSentAt.toMillis() < 600000) {
+      throw new HttpsError('resource-exhausted', 'Wait ten minutes before sending another link.')
+    }
+    tx.set(db.collection('guardianTokens').doc(token), { uid, requestId, email, createdAt: FieldValue.serverTimestamp(), expiresAt: Timestamp.fromMillis(Date.now() + TOKEN_DAYS * 86_400_000) })
+    tx.update(ref, { guardianRequestId: requestId, guardianEmailSentAt: FieldValue.serverTimestamp() })
+    return data
+  })
+  if (!u) return false
   const link = `${functionsBaseUrl()}/guardianConsent?token=${token}`
   const mail = guardianEmailText(String(u.displayName ?? 'Your child'), link, TOKEN_DAYS, privacyUrl())
   await sendEmail(u.guardianEmail, mail.subject, mail.text)
@@ -64,6 +77,7 @@ export const resendGuardianEmail = onCall({ secrets: [SMTP_USER, SMTP_PASS] }, a
 export const guardianConsent = onRequest({ secrets: [SMTP_USER, SMTP_PASS] }, async (req, res) => {
   res.set('Content-Type', 'text/html; charset=utf-8')
   res.set('Cache-Control', 'no-store')
+  res.set('Referrer-Policy', 'no-referrer')
   res.set('X-Robots-Tag', 'noindex')
   const token = String((req.method === 'POST' ? req.body?.token : req.query.token) ?? '')
   if (!/^[a-f0-9]{48}$/.test(token)) {
@@ -78,7 +92,7 @@ export const guardianConsent = onRequest({ secrets: [SMTP_USER, SMTP_PASS] }, as
   }
   const userRef = db.doc(`users/${t.uid}`)
   const u = (await userRef.get()).data()
-  if (!u) {
+  if (!u || !currentGuardian(u, t)) {
     res.status(410).send(guardianPage({ state: 'expired' }))
     return
   }
@@ -89,16 +103,30 @@ export const guardianConsent = onRequest({ secrets: [SMTP_USER, SMTP_PASS] }, as
     return
   }
   const decision = String(req.body?.decision ?? '')
-  if (decision === 'agree' && req.body?.confirm === 'yes') {
-    await userRef.update({ guardianStatus: 'verified', guardianVerifiedAt: FieldValue.serverTimestamp() })
-    await tokenRef.delete()
-    res.status(200).send(guardianPage({ state: 'agreed', name }))
-    return
-  }
-  if (decision === 'decline') {
-    await userRef.update({ guardianStatus: 'declined' })
-    await tokenRef.delete()
-    await sendTeamEmail(`[Window] Guardian declined: delete account ${t.uid}`, `The parent/guardian (${t.email}) of ${name} (account ${t.uid}) declined consent.\nDelete this account and its data.`).catch(() => undefined)
+  const agree = decision === 'agree' && req.body?.confirm === 'yes'
+  if (agree || decision === 'decline') {
+    const applied = await db.runTransaction(async (tx) => {
+      const [profile, link] = await tx.getAll(userRef, tokenRef)
+      const fresh = link.data()
+      if (!currentGuardian(profile.data(), fresh) || !(fresh?.expiresAt instanceof Timestamp) || fresh.expiresAt.toMillis() <= Date.now()) return false
+      tx.update(userRef, {
+        guardianStatus: agree ? 'verified' : 'declined',
+        guardianRequestId: FieldValue.delete(),
+        guardianDecisionAt: FieldValue.serverTimestamp(),
+        ...(agree ? { guardianVerifiedAt: FieldValue.serverTimestamp() } : {}),
+      })
+      tx.delete(tokenRef)
+      return true
+    })
+    if (!applied) {
+      res.status(410).send(guardianPage({ state: 'expired' }))
+      return
+    }
+    if (agree) {
+      res.status(200).send(guardianPage({ state: 'agreed', name }))
+      return
+    }
+    await sendTeamEmail('[Window] Guardian declined', `Review deletion for account ${t.uid}.`).catch(() => logger.error('Guardian decline notification failed', { uid: t.uid }))
     res.status(200).send(guardianPage({ state: 'declined', name }))
     return
   }
@@ -122,6 +150,18 @@ async function deleteWhere(collection: string, field: string, uid: string, recur
  */
 export async function deleteAccountData(uid: string, keepTicket: DocumentReference) {
   const counts: Record<string, number> = {}
+  // Clear only reservations still held by this account. Recheck under a transaction.
+  const active = await db.collection('likes').where('buyerUid', '==', uid).where('reservationActive', '==', true).get()
+  for (const like of active.docs) {
+    await db.runTransaction(async (tx) => {
+      const current = (await tx.get(like.ref)).data()
+      if (!current?.reservationActive || current.buyerUid !== uid) return
+      const product = await tx.get(db.collection('products').doc(current.productId))
+      if (product.exists) tx.update(product.ref, { reserved: false })
+      tx.update(like.ref, { reservationActive: false })
+    })
+  }
+  await db.collection('sellerChallenges').doc(uid).delete()
   // Seller side: products, shops, owner profile.
   counts.products = await deleteWhere('products', 'vendorId', uid)
   counts.shops = await deleteWhere('shops', 'ownerUid', uid)
@@ -145,7 +185,7 @@ export async function deleteAccountData(uid: string, keepTicket: DocumentReferen
 
 // ---------- reports ----------
 
-export const onReportCreated = onDocumentCreated({ document: 'reports/{reportId}', secrets: [SMTP_USER, SMTP_PASS] }, async (event) => {
+export const onReportCreated = onDocumentCreated({ document: 'reports/{reportId}', retry: true, secrets: [SMTP_USER, SMTP_PASS] }, async (event) => {
   const r = event.data?.data()
   if (!r) return
   let hidden = false
@@ -169,17 +209,5 @@ export const onReportCreated = onDocumentCreated({ document: 'reports/{reportId}
       })
     }
   }
-  const lines = [
-    `Report ${event.params.reportId}`,
-    `Target: ${r.targetType} ${r.targetId}${r.targetLabel ? ` (${r.targetLabel})` : ''}`,
-    `Reason: ${r.reason}`,
-    r.details ? `Details: ${r.details}` : '',
-    `Reporter account: ${r.reporterUid}`,
-    hidden ? `Auto-hidden: ${REPORT_HIDE_THRESHOLD}+ people reported this product.` : '',
-    '',
-    'To act: hide with products/{id}.moderation = "hidden", or clear it to restore. Set the report status to "actioned" or "dismissed".',
-  ]
-  await sendTeamEmail(`[Window report] ${r.reason}: ${r.targetType} ${String(r.targetLabel ?? r.targetId).slice(0, 60)}`, lines.filter(Boolean).join('\n')).catch((e) =>
-    logger.error('Report email failed', { error: String(e) }),
-  )
+  await sendTeamEmail('[Window] New safety report', `Review reports/${event.params.reportId} in Firebase.${hidden ? ' The listing was hidden.' : ''}`)
 })

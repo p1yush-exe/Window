@@ -4,7 +4,7 @@ import { AvailabilityBadge, Avatar, Button, ErrorBanner, ProductImage, cx } from
 import { ChatSkeleton } from '@/components/Skeleton'
 import { ReportButton } from '@/features/reports/ReportButton'
 import { useSession } from '@/features/auth/AuthProvider'
-import { listenMatch, listenMessages, markMatchRead, sendMessage } from '@/lib/db'
+import { changeBlock, watchBlock, listenMatch, listenMessages, markMatchRead, sendMessage } from '@/lib/db'
 import { formatClock } from '@/lib/format'
 import { telemetry } from '@/lib/telemetry'
 import { fullAccess, type Match, type Message } from '@/lib/types'
@@ -19,6 +19,9 @@ export function ChatPage() {
   const [error, setError] = useState<string | null>(null)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [blocked, setBlocked] = useState(false)
+  const peer = match && (profile.uid === match.vendorId ? match.buyerUid : match.vendorId)
+  useEffect(() => peer ? watchBlock(profile.uid, peer, setBlocked) : undefined, [profile.uid, peer])
   const bottom = useRef<HTMLDivElement>(null)
   const seen = useRef<Set<string>>(new Set())
   const mounted = useRef(0)
@@ -63,8 +66,8 @@ export function ChatPage() {
     setSending(true)
     try {
       await sendMessage(match, profile.uid, body)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send')
+    } catch {
+      setError('Could not send. Check your connection or whether contact is available.')
       setText(body)
     } finally {
       setSending(false)
@@ -104,7 +107,10 @@ export function ChatPage() {
         </Link>
       </header>
 
-      <div className="flex justify-end border-b border-faded-gray bg-white px-3">
+      <div className="flex items-center justify-between border-b border-faded-gray bg-white px-3">
+        <button type="button" className="min-h-11 text-sm font-bold text-link underline" onClick={() => {
+          if (peer) void changeBlock(profile.uid, peer, !blocked).catch(() => setError('Could not change block settings. Try again.'))
+        }}>{blocked ? 'Unblock user' : 'Block user'}</button>
         <ReportButton type="user" id={isVendor ? match.buyerUid : match.vendorId} label={other} />
       </div>
       <h1 className="sr-only">Chat with {other} about {match.productTitle}</h1>
@@ -152,7 +158,7 @@ export function ChatPage() {
 
       {!isVendor && messages.length >= 2 && <ReviewPrompt match={match} />}
 
-      {!fullAccess(profile) ? (
+      {blocked ? <p className="bg-white p-4">You blocked this user. New messages are disabled in both directions.</p> : !fullAccess(profile) ? (
         <p className="border-t border-faded-gray bg-white px-3 py-3 text-[14px] text-charcoal">You can send messages once your parent or guardian confirms your account.</p>
       ) : (
       <form onSubmit={onSend} className="flex items-center gap-2 border-t border-faded-gray bg-white px-3 py-2">

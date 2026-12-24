@@ -34,10 +34,6 @@ export function VendorMePage() {
     try {
       await updateVendor(profile.uid, {
         ownerName: f.ownerName.trim(),
-        ownerEmail: f.ownerEmail.trim(),
-        ownerPhone: f.ownerPhone.trim(),
-        phoneVerified: f.ownerPhone.trim() === vendor!.ownerPhone ? vendor!.phoneVerified : false,
-        emailVerified: f.ownerEmail.trim() === vendor!.ownerEmail ? vendor!.emailVerified : false,
         // Window never used UPI or bank details, so they are no longer kept (data minimisation).
         paymentIds: { upi: '', bank: '' },
       })
@@ -59,8 +55,9 @@ export function VendorMePage() {
         <p className="label">Owner details</p>
         <p className="text-[13px] text-pencil-gray">Private: only you and the Window team can see these. Shoppers see your shop, not your contact details.</p>
         <Input label="Name" name="ownerName" autoComplete="name" required value={f.ownerName} onChange={(e) => set('ownerName', e.target.value)} />
-        <Input label="Email" name="ownerEmail" type="email" autoComplete="email" required value={f.ownerEmail} onChange={(e) => set('ownerEmail', e.target.value)} hint={vendor.emailVerified ? 'Verified' : 'Not verified'} />
-        <Input label="Phone" name="ownerPhone" type="tel" autoComplete="tel" value={f.ownerPhone} onChange={(e) => set('ownerPhone', e.target.value)} hint={vendor.phoneVerified ? 'Verified' : 'Not verified'} />
+        <Input label="Email" name="ownerEmail" type="email" autoComplete="email" required value={f.ownerEmail} readOnly hint={vendor.contactCheck && vendor.emailVerified ? 'Verified' : 'Not verified'} />
+        <Input label="Phone" name="ownerPhone" type="tel" autoComplete="tel" value={f.ownerPhone} readOnly hint={vendor.contactCheck && vendor.phoneVerified ? 'Verified' : 'Not verified'} />
+        <Link className="block text-sm font-bold text-link underline" to="/vendor/setup">Verify or update seller phone</Link>
         {hadPaymentIds && <p className="text-[13px] text-pencil-gray">Window no longer stores UPI or bank details. Saving removes the ones you added earlier; buyers pay you directly.</p>}
         <ErrorBanner message={error} />
         <Button type="submit" variant="secondary" loading={busy}>{saved ? 'Saved' : 'Save owner details'}</Button>

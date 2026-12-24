@@ -26,7 +26,12 @@ const likeIdFor = (buyerUid: string, productId: string) => `${buyerUid}_${produc
 const str = (v: unknown, max = 200) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null)
 
 function hasFullAccess(u: DocumentData) {
-  return u.ageGroup !== 'teen' || u.guardianStatus === 'verified'
+  return (u.ageGroup === 'adult' && u.guardianStatus === 'not_needed') || (u.ageGroup === 'teen' && u.guardianStatus === 'verified')
+}
+
+async function checkContact(tx: Transaction, buyer: string, seller: string) {
+  const blocks = await tx.getAll(db.doc(`users/${buyer}/blocks/${seller}`), db.doc(`users/${seller}/blocks/${buyer}`))
+  if (blocks.some((block) => block.exists)) throw new HttpsError('permission-denied', 'Contact is unavailable.')
 }
 
 function requireFullAccess(u: DocumentData | undefined) {
@@ -63,8 +68,9 @@ function matchData(buyerUid: string, buyerName: string, productId: string, p: Do
   }
 }
 
-function claim(tx: Transaction, productId: string, buyerUid: string, buyerName: string, p: DocumentData, likeId: string) {
-  tx.update(db.doc(`products/${productId}`), { claimedBy: buyerUid, claimedByName: buyerName, claimedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() })
+function claim(tx: Transaction, productId: string, buyerName: string, p: DocumentData, likeId: string) {
+  tx.update(db.doc(`products/${productId}`), { reserved: true, updatedAt: FieldValue.serverTimestamp() })
+  tx.update(db.doc(`likes/${likeId}`), { reservationActive: true })
   tx.set(db.collection(`users/${p.vendorId}/notifications`).doc(), {
     type: 'superswipe',
     matchId: likeId,
@@ -81,7 +87,7 @@ function claim(tx: Transaction, productId: string, buyerUid: string, buyerName: 
 
 export const claimDailySwipes = onCall(async (req) => {
   const uid = requireUser(req)
-  const today = dayKey(new Date(), str(req.data?.timeZone, 64) ?? undefined)
+  const today = dayKey(new Date(), 'Asia/Kolkata')
   return db.runTransaction(async (tx) => {
     const ref = db.doc(`users/${uid}`)
     const snap = await tx.get(ref)
@@ -121,14 +127,23 @@ export const claimAppBonus = onCall(async (req) => {
 
 // ---------- swipes ----------
 
-export const swipe = onCall(async (req) => {
-  const uid = requireUser(req)
-  const productId = str(req.data?.productId)
-  const type: LikeType | null = req.data?.type === 'super' ? 'super' : req.data?.type === 'swipe' ? 'swipe' : null
-  if (!productId || !type) throw new HttpsError('invalid-argument', 'productId and type are required.')
+/** The swipe-table row for a user and product (users/{uid}/swipes/{productId}). */
+export function swipeRow(productId: string, p: DocumentData | undefined, status: 'accepted' | 'rejected' | 'queued', type: LikeType | null, clientTs: number) {
+  return {
+    productId,
+    status,
+    direction: status === 'accepted' || status === 'queued' ? 'right' : 'left',
+    type,
+    tags: [...(p?.tags ?? []), ...(p?.vendorTags ?? [])].slice(0, 6),
+    clientTs,
+    createdAt: FieldValue.serverTimestamp(),
+  }
+}
+
+/** Spends a swipe or super swipe and writes the like (+ match), in one transaction. */
+export async function performSwipe(uid: string, productId: string, type: LikeType) {
   const clientTs = Date.now()
   const likeId = likeIdFor(uid, productId)
-
   return db.runTransaction(async (tx) => {
     const userRef = db.doc(`users/${uid}`)
     const productRef = db.doc(`products/${productId}`)
@@ -136,11 +151,12 @@ export const swipe = onCall(async (req) => {
     const u = userSnap.data()
     requireFullAccess(u)
     const p = productSnap.data()
-    if (!p || p.moderation === 'hidden') throw new HttpsError('not-found', 'This product is no longer available.')
+    if (!p || p.moderation !== 'published' || p.availability === 'out_of_stock') throw new HttpsError('not-found', 'This product is no longer available.')
     if (p.vendorId === uid) throw new HttpsError('failed-precondition', 'You cannot like your own product.')
     if (likeSnap.exists) throw new HttpsError('already-exists', 'You already liked this product.')
     if (type === 'swipe' && p.superOnly) throw new HttpsError('failed-precondition', 'This product only accepts super swipes.')
-    if (p.claimedBy && p.claimedBy !== uid) throw new HttpsError('failed-precondition', 'Someone already claimed this product with a super swipe.')
+    await checkContact(tx, uid, p.vendorId)
+    if (p.reserved) throw new HttpsError('failed-precondition', 'Someone already claimed this product with a super swipe.')
     const balance = type === 'swipe' ? Number(u!.swipes ?? 0) : Number(u!.superSwipes ?? 0)
     if (balance <= 0) throw new HttpsError('resource-exhausted', type === 'swipe' ? 'No swipes left.' : 'No super swipes left.')
     const shopSnap = p.shopId ? await tx.get(db.doc(`shops/${p.shopId}`)) : null
@@ -148,7 +164,7 @@ export const swipe = onCall(async (req) => {
     const instant = type === 'super' || autoMatchOn(shop)
     const buyerName = String(u!.displayName ?? 'Shopper')
 
-    tx.set(db.doc(`users/${uid}/swipes/${productId}`), { direction: 'right', type, clientTs, createdAt: FieldValue.serverTimestamp() })
+    tx.set(db.doc(`users/${uid}/swipes/${productId}`), swipeRow(productId, p, 'accepted', type, clientTs))
     tx.set(db.doc(`likes/${likeId}`), {
       buyerUid: uid,
       buyerName,
@@ -164,9 +180,17 @@ export const swipe = onCall(async (req) => {
     })
     tx.update(userRef, type === 'swipe' ? { swipes: balance - 1 } : { superSwipes: balance - 1 })
     if (instant) tx.set(db.doc(`matches/${likeId}`), matchData(uid, buyerName, productId, p, shop, type, clientTs))
-    if (type === 'super') claim(tx, productId, uid, buyerName, p, likeId)
-    return instant ? { kind: 'matched', matchId: likeId } : { kind: 'pending', likeId }
+    if (type === 'super') claim(tx, productId, buyerName, p, likeId)
+    return (instant ? { kind: 'matched', matchId: likeId } : { kind: 'pending', likeId }) as { kind: 'matched'; matchId: string } | { kind: 'pending'; likeId: string }
   })
+}
+
+export const swipe = onCall(async (req) => {
+  const uid = requireUser(req)
+  const productId = str(req.data?.productId)
+  const type: LikeType | null = req.data?.type === 'super' ? 'super' : req.data?.type === 'swipe' ? 'swipe' : null
+  if (!productId || !type) throw new HttpsError('invalid-argument', 'productId and type are required.')
+  return performSwipe(uid, productId, type)
 })
 
 /** A pending like becomes a super swipe: the chat opens now and the regular swipe is returned. */
@@ -181,12 +205,13 @@ export const upgradeToSuper = onCall(async (req) => {
     const u = userSnap.data()
     requireFullAccess(u)
     const p = productSnap.data()
-    if (!p || p.moderation === 'hidden') throw new HttpsError('not-found', 'This product is no longer available.')
+    if (!p || p.moderation !== 'published' || p.availability === 'out_of_stock') throw new HttpsError('not-found', 'This product is no longer available.')
     const like = likeSnap.data()
     if (!like) throw new HttpsError('not-found', 'Like it first.')
     if (like.status === 'accepted') return { kind: 'matched', matchId: likeId }
     if (like.status !== 'pending' || like.type !== 'swipe') throw new HttpsError('failed-precondition', 'This like can no longer be upgraded.')
-    if (p.claimedBy && p.claimedBy !== uid) throw new HttpsError('failed-precondition', 'Someone already claimed this product with a super swipe.')
+    await checkContact(tx, uid, p.vendorId)
+    if (p.reserved) throw new HttpsError('failed-precondition', 'Someone already claimed this product with a super swipe.')
     const supers = Number(u!.superSwipes ?? 0)
     if (supers <= 0) throw new HttpsError('resource-exhausted', 'No super swipes left.')
     const shopSnap = p.shopId ? await tx.get(db.doc(`shops/${p.shopId}`)) : null
@@ -194,7 +219,7 @@ export const upgradeToSuper = onCall(async (req) => {
     tx.update(db.doc(`likes/${likeId}`), { type: 'super', status: 'accepted', decidedAt: FieldValue.serverTimestamp() })
     tx.set(db.doc(`matches/${likeId}`), matchData(uid, buyerName, productId, p, shopSnap?.data(), 'super', Date.now()))
     tx.update(userRef, { superSwipes: supers - 1, swipes: Number(u!.swipes ?? 0) + 1 })
-    claim(tx, productId, uid, buyerName, p, likeId)
+    claim(tx, productId, buyerName, p, likeId)
     return { kind: 'matched', matchId: likeId }
   })
 })
@@ -216,9 +241,9 @@ export const refundSuperSwipe = onCall(async (req) => {
     const [buyerSnap, productSnap] = await Promise.all([tx.get(db.doc(`users/${like.buyerUid}`)), tx.get(db.doc(`products/${like.productId}`))])
     tx.set(refundRef, { likeId, buyerUid: like.buyerUid, vendorId: uid, productId: like.productId, productTitle: like.productTitle, reason, createdAt: FieldValue.serverTimestamp() })
     if (buyerSnap.exists) tx.update(buyerSnap.ref, { superSwipes: Number(buyerSnap.data()!.superSwipes ?? 0) + 1 })
-    tx.update(likeRef, { refunded: true, refundedAt: FieldValue.serverTimestamp() })
-    if (productSnap.exists && productSnap.data()!.claimedBy === like.buyerUid) {
-      tx.update(productSnap.ref, { claimedBy: null, claimedByName: null, claimedAt: null, updatedAt: FieldValue.serverTimestamp() })
+    tx.update(likeRef, { reservationActive: false, refunded: true, refundedAt: FieldValue.serverTimestamp() })
+    if (productSnap.exists && like.reservationActive && productSnap.data()!.reserved) {
+      tx.update(productSnap.ref, { reserved: false, updatedAt: FieldValue.serverTimestamp() })
     }
     tx.set(db.collection(`users/${like.buyerUid}/notifications`).doc(), {
       type: 'refund',
@@ -232,6 +257,23 @@ export const refundSuperSwipe = onCall(async (req) => {
     })
     return { refunded: true }
   })
+})
+
+/** Releasing an old like must never release a later buyer's reservation. */
+export const releaseClaim = onCall(async (req) => {
+  const uid = requireUser(req)
+  const id = str(req.data?.likeId, 400)
+  if (!id || id.includes('/')) throw new HttpsError('invalid-argument', 'Invalid like.')
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(db.collection('likes').doc(id))
+    const like = snap.data()
+    if (!like || like.vendorId !== uid || !like.reservationActive) throw new HttpsError('failed-precondition', 'This reservation is no longer active.')
+    const product = await tx.get(db.collection('products').doc(like.productId))
+    if (product.data()?.vendorId !== uid) throw new HttpsError('permission-denied', 'Only the shop owner can release a reservation.')
+    tx.update(snap.ref, { reservationActive: false })
+    tx.update(product.ref, { reserved: false, updatedAt: FieldValue.serverTimestamp() })
+  })
+  return { released: true }
 })
 
 // ---------- payments ----------
@@ -265,6 +307,7 @@ export const createOrder = onCall({ secrets: [RAZORPAY_KEY_SECRET] }, async (req
   if (!item || !priced) throw new HttpsError('invalid-argument', 'That item is not for sale.')
   const user = (await db.doc(`users/${uid}`).get()).data()
   requireFullAccess(user)
+  if (user?.ageGroup !== 'adult') throw new HttpsError('permission-denied', 'Purchases require an adult account.')
   if (item.kind === 'tokens' && !(await db.doc(`vendors/${uid}`).get()).exists) throw new HttpsError('failed-precondition', 'Open a shop first.')
   if (item.kind === 'autoMatch' || item.kind === 'decoration') {
     const shop = (await db.doc(`shops/${item.shopId}`).get()).data()
@@ -272,7 +315,7 @@ export const createOrder = onCall({ secrets: [RAZORPAY_KEY_SECRET] }, async (req
   }
   const amountPaise = Math.round(priced.amount * 100)
 
-  if (!paymentsLive()) {
+  if (isEmulator() || !paymentsLive()) {
     if (!isEmulator()) throw new HttpsError('unavailable', 'Payments are not set up yet.')
     // Local development only: no money moves, the order is marked simulated.
     const ref = db.collection('orders').doc(`sim_${db.collection('orders').doc().id}`)

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import { Badge, Button, Checkbox, ErrorBanner, Input, Select, Textarea, cx } from '@/components/ui'
+import { Badge, Button, ErrorBanner, Input, Select, Textarea, cx } from '@/components/ui'
 import { ChatSkeleton, ListSkeleton } from '@/components/Skeleton'
 import { ChevronLeft, CircleAlert, ICON, ICON_SM, MessageCircle, Sparkles } from '@/components/icons'
 import { useSession } from '@/features/auth/AuthProvider'
 import { createTicket, disputeTicketResolution, listenBuyerLikes, listenMyTickets, listenTicket, listenTicketMessages, resolveTicket, sendTicketMessage } from '@/lib/db'
 import { formatClock, timeAgo } from '@/lib/format'
-import { SUPPORT_EMAIL, SUPPORT_ESCALATION_HOURS } from '@/legal/policy'
+import { SUPPORT_EMAIL } from '@/legal/policy'
 import { TICKET_CATEGORIES, ticketNumber, type Like, type SupportMessage, type SupportTicket, type TicketCategory } from '@/lib/types'
 
 const STATUS: Record<SupportTicket['status'], { label: string; tone: 'accent' | 'amber' | 'neutral' }> = {
@@ -44,7 +44,6 @@ export function SupportPage() {
         : '',
   )
   const [body, setBody] = useState('')
-  const [agree, setAgree] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -61,7 +60,6 @@ export function SupportPage() {
     setError(null)
     if (subject.trim().length < 3) return setError('Add a short subject.')
     if (body.trim().length < 5) return setError('Tell us what happened.')
-    if (!agree) return setError('Tick the box to agree to how support messages are handled.')
     setBusy(true)
     try {
       const id = await createTicket(profile, {
@@ -84,7 +82,7 @@ export function SupportPage() {
       <main id="main" className="mx-auto max-w-xl px-4 py-5">
         <h1 className="text-[32px] leading-[1.1]">How can we help?</h1>
         <p className="mt-2 text-[15px] leading-relaxed text-charcoal">
-          An AI assistant replies first, using Window's policies. If it can't sort things out within {SUPPORT_ESCALATION_HOURS} hours, your conversation becomes an issue ticket for the Window team.
+          The Window team reads your messages. Never share passwords, verification codes or payment PINs.
           See the <Link to="/refunds" className="font-bold text-link underline">refund policy</Link>.
         </p>
 
@@ -115,9 +113,7 @@ export function SupportPage() {
             onChange={(e) => setBody(e.target.value)}
             hint="Don't include passwords, OTPs, card numbers or UPI PINs. We never ask for them."
           />
-          <Checkbox checked={agree} onChange={setAgree} required>
-            I agree that my messages are answered by an AI assistant (Google Gemini) and, if unresolved, emailed to the Window team with my name and account ID. <Link to="/privacy" className="font-bold text-link underline">Privacy policy</Link>
-          </Checkbox>
+          <Link to="/privacy" className="text-sm font-bold text-link underline">How we handle support messages</Link>
           <ErrorBanner message={error} />
           <Button type="submit" className="w-full" size="lg" loading={busy}><MessageCircle {...ICON_SM} /> Start conversation</Button>
           <p className="text-[13px] text-pencil-gray">Prefer email? Write to <a className="font-bold text-link underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>
@@ -172,7 +168,7 @@ export function SupportTicketPage() {
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
-  }, [messages.length, ticket?.assistantTyping])
+  }, [messages.length])
 
   async function act(kind: 'send' | 'resolve' | 'dispute', fn: () => Promise<void>) {
     setBusy(kind)
@@ -234,7 +230,7 @@ export function SupportTicketPage() {
         {ticket.status === 'escalated' && (
           <p className="mb-3 rounded-xl border-2 border-super bg-white p-3 text-[14px] text-charcoal">
             <CircleAlert {...ICON_SM} className="mr-1 inline text-super" aria-hidden="true" />
-            {ticket.disputed ? 'You reported that this was closed wrongly.' : `This wasn't resolved within ${SUPPORT_ESCALATION_HOURS} hours.`} It is now issue ticket {ticketNumber(ticket.id)} and the Window team has been emailed. They will reply here or by email.
+            {ticket.disputed && 'You reported that this was closed wrongly. '}This is issue ticket {ticketNumber(ticket.id)}. The Window team can reply by email.
           </p>
         )}
         <ul className="space-y-2">
@@ -258,9 +254,6 @@ export function SupportTicketPage() {
             )
           })}
         </ul>
-        {ticket.assistantTyping && (
-          <p className="mt-3 font-mono text-[12px] text-pencil-gray" role="status">The assistant is writing…</p>
-        )}
         <div ref={bottom} />
       </div>
 

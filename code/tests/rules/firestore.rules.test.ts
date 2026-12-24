@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore'
 
 const PROJECT = 'window-rules-test'
 const BUYER = 'buyer1'
@@ -22,7 +22,7 @@ afterAll(async () => {
 })
 
 const user = (role: 'buyer' | 'vendor', name: string, hasShop = false) => ({ role, displayName: name, avatarUrl: null, swipes: 5, superSwipes: 2, lastDailyGrant: null, appBonusGranted: false, hasShop, ageGroup: 'adult', guardianStatus: 'not_needed' })
-const newUser = (name: string, extra: Record<string, unknown> = {}) => ({ role: 'buyer', displayName: name, avatarUrl: null, swipes: 5, superSwipes: 0, lastDailyGrant: '2026-12-07', appBonusGranted: false, hasShop: false, ageGroup: 'adult', guardianStatus: 'not_needed', guardianEmail: null, ...extra })
+const newUser = (name: string, extra: Record<string, unknown> = {}) => ({ consent: { termsVersion: '2026-12-24', privacyVersion: '2026-12-24', agreedAt: Date.now() }, role: 'buyer', displayName: name, avatarUrl: null, swipes: 5, superSwipes: 0, lastDailyGrant: '2026-12-07', appBonusGranted: false, hasShop: false, ageGroup: 'adult', guardianStatus: 'not_needed', guardianEmail: null, ...extra })
 const shopData = { ownerUid: VENDOR, name: 'Shop', description: '', tags: ['shoes'], website: null, storefrontUrl: null, logoUrl: null, location: null, autoMessage: '', autoMatchUntil: null, theme: { frame: 'none', badge: null }, decorations: [] as string[] }
 
 beforeEach(async () => {
@@ -33,9 +33,9 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users', VENDOR), user('vendor', 'Vendor', true))
     await setDoc(doc(db, 'users', OTHER), user('buyer', 'Other'))
     await setDoc(doc(db, 'users', TEEN), { ...user('buyer', 'Teen'), ageGroup: 'teen', guardianStatus: 'pending', guardianEmail: 'parent@example.com' })
-    await setDoc(doc(db, 'vendors', VENDOR), { ownerUid: VENDOR, ownerName: 'Vendor', ownerPhone: '', ownerEmail: 'v@x', phoneVerified: true, emailVerified: true, verified: false, tokens: 1, uploadsRemaining: 0, paymentIds: { upi: '', bank: '' }, primaryShopId: SHOP })
+    await setDoc(doc(db, 'vendors', VENDOR), { ownerUid: VENDOR, ownerName: 'Vendor', contactCheck: 'server-v1', ownerPhone: '', ownerEmail: 'v@x', phoneVerified: true, emailVerified: true, verified: false, tokens: 1, uploadsRemaining: 0, paymentIds: { upi: '', bank: '' }, primaryShopId: SHOP })
     await setDoc(doc(db, 'shops', SHOP), shopData)
-    await setDoc(doc(db, 'products', PRODUCT), { productCode: 'WN-AAAAAA', vendorId: VENDOR, vendorName: 'Vendor', shopId: SHOP, shopName: 'Shop', title: 'Kurta', description: '', tags: ['kurta'], category: 'kurta', priceMin: 500, priceMax: 900, price: 500, currency: 'INR', imageUrls: [], availability: 'in_stock', paymentModes: ['upi'], superOnly: false, geohash: 'ttq8', vendorTags: ['shoes'] })
+    await setDoc(doc(db, 'products', PRODUCT), { origin: 'India', saleTerms: 'Pickup only. Returns within seven days. No warranty.', sellerCare: 'Shop, Delhi, care@example.org', moderation: 'published', reserved: false, productCode: 'WN-AAAAAA', vendorId: VENDOR, vendorName: 'Vendor', shopId: SHOP, shopName: 'Shop', title: 'Kurta', description: '', tags: ['kurta'], category: 'kurta', priceMin: 500, priceMax: 900, price: 500, currency: 'INR', imageUrls: [], availability: 'in_stock', paymentModes: ['upi'], superOnly: false, geohash: 'ttq8', vendorTags: ['shoes'] })
   })
 })
 
@@ -49,6 +49,9 @@ const matchData = (productId = PRODUCT) => ({
   createdAt: serverTimestamp(), swipeClientTs: 1, lastMessageAt: serverTimestamp(), lastMessageText: '', lastMessageSender: null, unread: { [BUYER]: 0, [VENDOR]: 0 },
 })
 
+const rejectedRow = (productId: string) => ({ productId, status: 'rejected', direction: 'left', type: null, tags: ['kurta'], clientTs: 1, createdAt: serverTimestamp() })
+const queuedRow = (productId: string) => ({ productId, status: 'queued', direction: 'right', type: 'swipe', tags: ['kurta'], clientTs: 1, createdAt: serverTimestamp() })
+
 async function seedAccepted() {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore()
@@ -59,6 +62,8 @@ async function seedAccepted() {
 
 describe('profiles, balances and age', () => {
   it('a new profile starts with only the free daily swipes', async () => {
+    await assertFails(setDoc(doc(as('missing'), 'users', 'missing'), newUser('N', { consent: null })))
+    await assertFails(setDoc(doc(as('missing'), 'users', 'missing'), newUser('N', { ageGroup: null })))
     await assertSucceeds(setDoc(doc(as('new1'), 'users', 'new1'), newUser('N')))
     await assertFails(setDoc(doc(as('new2'), 'users', 'new2'), newUser('N', { superSwipes: 5 })))
     await assertFails(setDoc(doc(as('new3'), 'users', 'new3'), newUser('N', { swipes: 500 })))
@@ -78,6 +83,7 @@ describe('profiles, balances and age', () => {
     await assertFails(setDoc(doc(as('t2'), 'users', 't2'), newUser('T', { ageGroup: 'teen', guardianStatus: 'verified', guardianEmail: 'mum@example.com' })))
     await assertFails(setDoc(doc(as('t3'), 'users', 't3'), newUser('T', { ageGroup: 'teen', guardianStatus: 'pending', guardianEmail: 'nope' })))
     await assertFails(setDoc(doc(as('t4'), 'users', 't4'), newUser('T', { ageGroup: 'child' })))
+    await assertFails(updateDoc(doc(as(TEEN), 'users', TEEN), { guardianRequestId: 'old' }))
     await assertFails(updateDoc(doc(as(TEEN), 'users', TEEN), { guardianStatus: 'verified' }))
     await assertFails(updateDoc(doc(as(TEEN), 'users', TEEN), { ageGroup: 'adult', guardianStatus: 'not_needed' }))
     await assertSucceeds(updateDoc(doc(as(TEEN), 'users', TEEN), { guardianEmail: 'dad@example.com' }))
@@ -128,22 +134,32 @@ describe('vendors and shops', () => {
     await assertFails(updateDoc(doc(as(VENDOR), 'vendors', VENDOR), { tokens: -1 }))
     await assertSucceeds(updateDoc(doc(as(VENDOR), 'vendors', VENDOR), { ownerName: 'V2' }))
   })
-  it('a new seller profile starts with one free token', async () => {
+  it('contact verification and seller creation are server-only', async () => {
     const v = { ownerUid: OTHER, ownerName: 'O', ownerPhone: '', ownerEmail: 'o@x', phoneVerified: false, emailVerified: false, verified: false, uploadsRemaining: 0, paymentIds: { upi: '', bank: '' }, primaryShopId: null }
     await assertFails(setDoc(doc(as(OTHER), 'vendors', OTHER), { ...v, tokens: 50 }))
-    await assertSucceeds(setDoc(doc(as(OTHER), 'vendors', OTHER), { ...v, tokens: 1 }))
+    await assertFails(setDoc(doc(as(OTHER), 'vendors', OTHER), { ...v, tokens: 1 }))
+    await assertFails(updateDoc(doc(as(VENDOR), 'vendors', VENDOR), { ownerPhone: 'new', phoneVerified: true }))
   })
 })
 
 describe('products', () => {
-  const base = { productCode: 'WN-CCCCCC', vendorId: VENDOR, vendorName: 'Vendor', shopId: SHOP, shopName: 'Shop', title: 'Shoes', description: '', tags: ['shoes'], category: 'shoes', priceMin: null, priceMax: null, price: null, currency: 'INR', imageUrls: [], availability: 'in_stock', paymentModes: ['cash'], superOnly: false, geohash: null, vendorTags: ['shoes'] }
+  const base = { origin: 'India', saleTerms: 'Pickup only. Returns within seven days. No warranty.', sellerCare: 'Shop, Delhi, care@example.org', moderation: 'published', reserved: false, productCode: 'WN-CCCCCC', vendorId: VENDOR, vendorName: 'Vendor', shopId: SHOP, shopName: 'Shop', title: 'Shoes', description: '', tags: ['shoes'], category: 'shoes', priceMin: 500, priceMax: 500, price: 500, currency: 'INR', imageUrls: [], availability: 'in_stock', paymentModes: ['cash'], superOnly: false, geohash: null, vendorTags: ['shoes'] }
   function listing(id: string, data: Record<string, unknown>, spend = true) {
     const db = as(VENDOR)
     const batch = writeBatch(db)
     batch.set(doc(db, 'products', id), data)
-    if (spend) batch.update(doc(db, 'vendors', VENDOR), { tokens: 0, uploadsRemaining: 9 })
+    if (spend) batch.update(doc(db, 'vendors', VENDOR), { lastProductId: id, tokens: 0, uploadsRemaining: 9 })
     return batch.commit()
   }
+  it('binds upload spending to one listing and requires sale disclosures', async () => {
+    const db = as(VENDOR)
+    const batch = writeBatch(db)
+    for (const id of ['pA','pB']) batch.set(doc(db, 'products', id), base)
+    batch.update(doc(db, 'vendors', VENDOR), { lastProductId: 'pA', tokens: 0, uploadsRemaining: 9 })
+    await assertFails(batch.commit())
+    await assertFails(listing('pC', { ...base, origin: '' }))
+    await assertFails(listing('pD', { ...base, priceMax: 10 }))
+  })
   it('every listing spends one upload, in the owner\'s own shop', async () => {
     await assertFails(listing('p1', base, false))
     await assertSucceeds(listing('p2', base))
@@ -157,20 +173,38 @@ describe('products', () => {
   })
   it('anyone can read; only the owner edits; moderation stays with the Window team', async () => {
     await assertSucceeds(getDoc(doc(as(null), 'products', PRODUCT)))
+    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'products', 'legacy'), { ...base, moderation: 'visible', claimedBy: BUYER }))
+    await assertFails(getDoc(doc(as(null), 'products', 'legacy')))
     await assertFails(updateDoc(doc(as(BUYER), 'products', PRODUCT), { title: 'Hacked' }))
     await assertSucceeds(updateDoc(doc(as(VENDOR), 'products', PRODUCT), { availability: 'low' }))
     await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), 'products', PRODUCT), { moderation: 'hidden' }))
     await assertFails(updateDoc(doc(as(VENDOR), 'products', PRODUCT), { moderation: null }))
+    await assertFails(getDoc(doc(as(null), 'products', PRODUCT)))
+    await assertFails(getDoc(doc(as(BUYER), 'products', PRODUCT)))
+    await assertSucceeds(getDoc(doc(as(VENDOR), 'products', PRODUCT)))
   })
-  it('buyers cannot claim; the seller can only release a claim', async () => {
+  it('all reservation writes require the server', async () => {
     await assertFails(updateDoc(doc(as(BUYER), 'products', PRODUCT), { claimedBy: BUYER }))
     await assertFails(updateDoc(doc(as(VENDOR), 'products', PRODUCT), { claimedBy: OTHER }))
+    await assertFails(updateDoc(doc(as(VENDOR), 'products', PRODUCT), { reserved: true }))
+    await assertFails(updateDoc(doc(as(VENDOR), 'products', PRODUCT), { claimedByName: 'name' }))
     await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), 'products', PRODUCT), { claimedBy: BUYER }))
-    await assertSucceeds(updateDoc(doc(as(VENDOR), 'products', PRODUCT), { claimedBy: null, claimedByName: null, claimedAt: null }))
+    await assertFails(updateDoc(doc(as(VENDOR), 'products', PRODUCT), { claimedBy: null, claimedByName: null, claimedAt: null }))
   })
 })
 
 describe('likes and matches', () => {
+  it('a chat block works in both directions and only the blocker can lift it', async () => {
+    await seedAccepted()
+    const block = doc(as(BUYER), 'users', BUYER, 'blocks', VENDOR)
+    await assertSucceeds(setDoc(block, { createdAt: serverTimestamp() }))
+    for (const uid of [BUYER, VENDOR]) {
+      await assertFails(setDoc(doc(as(uid), 'matches', LIKE, 'messages', 'blocked'), { senderUid: uid, body: 'hi' }))
+    }
+    await assertFails(deleteDoc(doc(as(VENDOR), 'users', BUYER, 'blocks', VENDOR)))
+    await assertSucceeds(deleteDoc(block))
+    await assertSucceeds(setDoc(doc(as(VENDOR), 'matches', LIKE, 'messages', 'ok'), { senderUid: VENDOR, body: 'hi' }))
+  })
   it('clients cannot create likes or super-swipe matches: the swipe function does', async () => {
     await assertFails(setDoc(doc(as(BUYER), 'likes', LIKE), likeData('swipe', 'pending')))
     const db = as(BUYER)
@@ -180,9 +214,26 @@ describe('likes and matches', () => {
     batch.update(doc(db, 'products', PRODUCT), { claimedBy: BUYER, claimedByName: 'Buyer', claimedAt: serverTimestamp() })
     await assertFails(batch.commit())
   })
-  it('a right swipe record cannot be faked; left swipes are fine', async () => {
-    await assertSucceeds(setDoc(doc(as(BUYER), 'users', BUYER, 'swipes', PRODUCT), { direction: 'left', clientTs: 1 }))
-    await assertFails(setDoc(doc(as(BUYER), 'users', BUYER, 'swipes', 'x'), { direction: 'right', clientTs: 1 }))
+  it('the swipe table: accounts write rejections only; accepted rows come from the server', async () => {
+    await assertSucceeds(setDoc(doc(as(BUYER), 'users', BUYER, 'swipes', PRODUCT), rejectedRow(PRODUCT)))
+    await assertSucceeds(deleteDoc(doc(as(BUYER), 'users', BUYER, 'swipes', PRODUCT)))
+    await assertFails(setDoc(doc(as(BUYER), 'users', BUYER, 'swipes', 'x'), { ...rejectedRow('x'), status: 'accepted', direction: 'right' }))
+    await assertFails(setDoc(doc(as(BUYER), 'users', BUYER, 'swipes', 'x'), queuedRow('x')))
+    await assertFails(setDoc(doc(as(BUYER), 'users', BUYER, 'swipes', 'y'), rejectedRow('other-id')))
+    await assertFails(getDoc(doc(as(OTHER), 'users', BUYER, 'swipes', PRODUCT)))
+    await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'users', BUYER, 'swipes', 'liked'), { ...rejectedRow('liked'), status: 'accepted', direction: 'right' }))
+    await assertFails(deleteDoc(doc(as(BUYER), 'users', BUYER, 'swipes', 'liked')))
+    await assertFails(setDoc(doc(as(BUYER), 'users', BUYER, 'swipes', 'liked'), rejectedRow('liked')))
+  })
+  it('guest sessions keep likes for later, and can do nothing else', async () => {
+    const g = env.authenticatedContext('guest1', { firebase: { sign_in_provider: 'anonymous' } }).firestore()
+    await assertSucceeds(setDoc(doc(g, 'users', 'guest1', 'swipes', PRODUCT), queuedRow(PRODUCT)))
+    await assertSucceeds(setDoc(doc(g, 'users', 'guest1', 'swipes', 'p9'), rejectedRow('p9')))
+    await assertSucceeds(getDoc(doc(g, 'users', 'guest1', 'swipes', PRODUCT)))
+    await assertFails(setDoc(doc(g, 'users', 'guest2', 'swipes', PRODUCT), queuedRow(PRODUCT)))
+    await assertFails(setDoc(doc(g, 'users', 'guest1'), newUser('Guest')))
+    await assertFails(setDoc(doc(g, 'reports', `guest1_product_${PRODUCT}`), { reporterUid: 'guest1', targetType: 'product', targetId: PRODUCT, reason: 'Scam or fraud', details: '', status: 'open' }))
+    await assertFails(getDocs(query(collection(g, 'likes'), where('vendorId', '==', VENDOR))))
   })
   it('the seller accepts a pending like by creating the match; others cannot', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'likes', LIKE), likeData('swipe', 'pending')))
@@ -257,7 +308,7 @@ describe('reports', () => {
 describe('support tickets', () => {
   const ticket = (uid = BUYER) => ({
     uid, userName: 'Buyer', role: 'buyer', category: 'super_swipe_refund', subject: 'Not refunded', relatedLikeId: LIKE, relatedProductTitle: 'Kurta',
-    status: 'open', resolvedBy: null, disputed: false, aiConsent: true, assistantTyping: false, escalatedAt: null,
+    status: 'open', resolvedBy: null, disputed: false, aiConsent: false, assistantTyping: false, escalatedAt: null,
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(), lastMessageAt: serverTimestamp(),
   })
   const msg = (sender = 'customer') => ({ sender, body: 'The seller sold it offline', clientTs: 1, createdAt: serverTimestamp() })
@@ -270,12 +321,13 @@ describe('support tickets', () => {
     await assertSucceeds(batch.commit())
     await assertFails(setDoc(doc(as(BUYER), 'supportTickets', 't2'), ticket(OTHER)))
     await assertFails(setDoc(doc(as(BUYER), 'supportTickets', 't3'), { ...ticket(), status: 'resolved' }))
-    await assertFails(setDoc(doc(as(BUYER), 'supportTickets', 't4'), { ...ticket(), aiConsent: false }))
+    await assertFails(setDoc(doc(as(BUYER), 'supportTickets', 't4'), { ...ticket(), aiConsent: true }))
   })
   it('only the owner reads it; customers cannot post as the assistant', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'supportTickets', 't1'), ticket()))
     await assertSucceeds(getDoc(doc(as(BUYER), 'supportTickets', 't1')))
     await assertFails(getDoc(doc(as(OTHER), 'supportTickets', 't1')))
+    await assertFails(setDoc(doc(as(BUYER), 'supportTickets', 't1', 'messages', 'm2'), { ...msg(), notifiedAt: serverTimestamp() }))
     await assertFails(setDoc(doc(as(BUYER), 'supportTickets', 't1', 'messages', 'm2'), msg('assistant')))
     await assertFails(setDoc(doc(as(OTHER), 'supportTickets', 't1', 'messages', 'm3'), msg()))
   })
@@ -296,7 +348,7 @@ describe('support tickets', () => {
 
 describe('account deletion is approved by staff only', () => {
   it('customers cannot approve their own deletion', async () => {
-    const t = { uid: BUYER, userName: 'Buyer', role: 'buyer', category: 'account_deletion', subject: 'Delete', relatedLikeId: null, relatedProductTitle: null, status: 'open', resolvedBy: null, disputed: false, aiConsent: true, escalatedAt: null, createdAt: serverTimestamp() }
+    const t = { uid: BUYER, userName: 'Buyer', role: 'buyer', category: 'account_deletion', subject: 'Delete', relatedLikeId: null, relatedProductTitle: null, status: 'open', resolvedBy: null, disputed: false, aiConsent: false, escalatedAt: null, createdAt: serverTimestamp() }
     await assertFails(setDoc(doc(as(BUYER), 'supportTickets', 'd1'), { ...t, deletionApproved: true }))
     await assertSucceeds(setDoc(doc(as(BUYER), 'supportTickets', 'd2'), t))
     await assertFails(updateDoc(doc(as(BUYER), 'supportTickets', 'd2'), { deletionApproved: true }))

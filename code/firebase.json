@@ -27,7 +27,12 @@
         "node_modules",
         ".git",
         "*.local",
-        "src/**/*.test.ts"
+        "src/**/*.test.ts",
+        "scripts/**",
+        "lib/**/*.test.js",
+        "lib/**/*.test.js.map",
+        "lib/functions/src/migrate.js",
+        "lib/functions/src/migrate.js.map"
       ],
       "predeploy": [
         "npm --prefix \"$RESOURCE_DIR\" run build"

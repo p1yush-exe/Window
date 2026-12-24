@@ -1,14 +1,15 @@
+import { FrameShop } from './FrameShop'
 import { useState } from 'react'
 import { motion } from 'motion/react'
 import { Link } from 'react-router'
 import { Button, ErrorBanner, Notice, PageHeader, Textarea, cx, LinkButton } from '@/components/ui'
 import { FormSkeleton } from '@/components/Skeleton'
-import { Check, Gem, ICON, ICON_SM, Pencil, Plus, Store, Ticket, Zap } from '@/components/icons'
+import { Check, ICON, ICON_SM, Pencil, Plus, Store, Ticket, Zap } from '@/components/icons'
 import { useSession } from '@/features/auth/AuthProvider'
 import { Price } from '@/features/economy/BuySwipesSheet'
 import { autoMatchActive, updateShop, uploadsLeft } from '@/lib/db'
 import { buy } from '@/lib/payments'
-import { AUTO_MATCH_PRICE_PER_DAY, DECORATIONS, TOKEN_BUNDLES, type Bundle, type PurchaseItem, type Shop } from '@/lib/types'
+import { AUTO_MATCH_PRICE_PER_DAY, TOKEN_BUNDLES, type Bundle, type PurchaseItem, type Shop } from '@/lib/types'
 import { useOwnerShops, useVendor } from './useVendor'
 
 /** Bottom-left shop icon: shops, auto message, auto-matcher, decorations and upload tokens. */
@@ -55,17 +56,11 @@ export function ShopManagePage() {
   const buyTokens = (b: Bundle) => paid(`t${b.qty}`, { kind: 'tokens', qty: b.qty }, `Added ${b.qty} tokens`)
   const buyAutoMatch = (s: Shop) => paid('am', { kind: 'autoMatch', shopId: s.id }, 'Auto-matcher on for 24 hours')
   const buyDecoration = (s: Shop, id: string, _price: number) => paid(id, { kind: 'decoration', shopId: s.id, decorationId: id }, 'Decoration unlocked')
-  const equip = (s: Shop, id: string) => {
-    const d = DECORATIONS.find((x) => x.id === id)
-    if (!d) return
-    const theme = { frame: d.frame ?? s.theme?.frame ?? 'none', badge: d.badge ?? s.theme?.badge ?? null }
-    return run(`eq${id}`, () => updateShop(s.id, { theme }), 'Applied to your cards')
-  }
   const saveAutoMessage = (s: Shop) => run('msg', () => updateShop(s.id, { autoMessage: (autoMsg ?? s.autoMessage).trim() }), 'Auto message saved')
 
   return (
     <div className="px-4">
-      <PageHeader eyebrow="Shop management" title={shop?.name ?? 'Your shops'} subtitle={`${vendor.tokens} tokens · ${uploadsLeft(vendor)} uploads left`} right={<LinkButton to="/vendor/shop/new" size="sm" variant="secondary"><Plus {...ICON_SM} /> Shop</LinkButton>} />
+      <PageHeader eyebrow="Shop management" title={shop?.name ?? 'Your shops'} subtitle={`${vendor.tokens} tokens · ${uploadsLeft(vendor)} uploads left`} right={import.meta.env.MODE !== 'preview' && <LinkButton to="/vendor/shop/new" size="sm" variant="secondary"><Plus {...ICON_SM} /> Shop</LinkButton>} />
       <Notice message={toast} />
       <ErrorBanner message={error} />
 
@@ -79,10 +74,16 @@ export function ShopManagePage() {
         </div>
       )}
 
-      {/* Upload tokens */}
+      {shop && (
+        <FrameShop key={shop.id} theme={shop.theme} owned={shop.decorations ?? []} image={shop.storefrontUrl}
+          busy={busy} onBuy={(d) => void buyDecoration(shop, d.id, d.price)}
+          onApply={(theme) => void run('theme', () => updateShop(shop.id, { theme }), 'Cards updated')} />
+      )}
+
+      {import.meta.env.MODE !== 'preview' && <>
       <section className="mb-5">
         <h2 className="mb-2 flex items-center gap-2 text-[22px] "><Ticket {...ICON} /> Upload tokens</h2>
-        <p className="mb-3 text-[14px] text-pencil-gray">One token lets you list 10 products. Tap a bundle to top up.</p>
+        <p className="mb-3 text-[14px] text-pencil-gray">1 token · 10 listings</p>
         <ul className="grid grid-cols-2 gap-3">
           {TOKEN_BUNDLES.map((b, i) => (
             <motion.li key={b.qty} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }} whileTap={{ scale: 0.97 }} className="token-shine relative overflow-hidden rounded border-2 border-teal bg-white">
@@ -123,7 +124,7 @@ export function ShopManagePage() {
           {/* Auto matcher */}
           <section className="mb-5 border-2 border-faded-gray p-4 bg-white">
             <h2 className="mb-1 flex items-center gap-2 text-[18px]"><Zap {...ICON} className="text-link" /> Auto-matcher</h2>
-            <p className="mb-3 text-[13px] text-pencil-gray">Accepts every right swipe on this shop's products automatically, so chats open instantly.</p>
+            <p className="mb-3 text-[13px] text-pencil-gray">Open chats automatically for every like.</p>
             {autoMatchActive(shop) ? (
               <p className="font-mono text-[12px] text-link uppercase">On until {shop.autoMatchUntil!.toDate().toLocaleString()}</p>
             ) : (
@@ -134,36 +135,10 @@ export function ShopManagePage() {
             </Button>
           </section>
 
-          {/* Decorations */}
-          <section className="mb-5">
-            <h2 className="mb-1 flex items-center gap-2 text-[22px] "><Gem {...ICON} /> Decorations</h2>
-            <p className="mb-3 text-[14px] text-pencil-gray">Change how your products look in the feed.</p>
-            <ul className="space-y-2">
-              {DECORATIONS.map((d) => {
-                const owned = shop.decorations?.includes(d.id)
-                const equipped = (d.frame && shop.theme?.frame === d.frame) || (d.badge && shop.theme?.badge === d.badge)
-                return (
-                  <li key={d.id} className="flex items-center gap-3 border-2 border-faded-gray p-3 bg-white">
-                    <div className={cx('h-12 w-9 shrink-0 bg-canvas', d.frame === 'lime' && 'border-2 border-teal', d.frame === 'bone' && 'border-[3px] border-charcoal', d.frame === 'double' && 'border-4 border-double border-charcoal', d.frame === 'dashed' && 'border-2 border-dashed border-charcoal', !d.frame && 'border-2 border-faded-gray')}>
-                      {d.badge && <span className="block bg-teal px-1 font-mono text-[7px] text-white uppercase">{d.badge}</span>}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[14px] text-charcoal">{d.name}</p>
-                      <p className="text-[12px] text-pencil-gray">{d.blurb}</p>
-                    </div>
-                    {owned ? (
-                      <Button size="sm" variant={equipped ? 'primary' : 'secondary'} loading={busy === `eq${d.id}`} onClick={() => void equip(shop, d.id)} aria-pressed={Boolean(equipped)}>{equipped ? 'Applied' : 'Apply'}<span className="sr-only"> {d.name}</span></Button>
-                    ) : (
-                      <Button size="sm" variant="secondary" loading={busy === d.id} onClick={() => void buyDecoration(shop, d.id, d.price)}>Buy<span className="sr-only"> {d.name} for</span> · ₹{d.price}</Button>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
         </>
       )}
-      <p className="mb-2 font-mono text-[11px] text-pencil-gray uppercase">Payments processed by Razorpay and checked by Window's server</p>
+      </>}
+      <p className="mb-2 font-mono text-[11px] text-pencil-gray uppercase">{import.meta.env.MODE === 'preview' ? 'Offline preview · Payments disabled' : 'Payments processed by Razorpay'}</p>
     </div>
   )
 }

@@ -1,10 +1,11 @@
 /**
  * Seeds demo sellers (owner + shop), products and a demo shopper.
  *   pnpm seed:emu  -> local emulators (.env.emulator)
- *   pnpm seed      -> hosted project (.env)
+ * Hosted projects are never seeded.
  * Runs with the web SDK as each seller so security rules are exercised.
  * Safe to re-run: accounts are reused, shops and products are keyed by slug.
  */
+import { POLICY_VERSION } from '../src/legal/policy'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +16,9 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/
 import { geohashForLocation } from 'geofire-common'
 
 const env = (k: string, fallback = '') => process.env[k] ?? fallback
+if (env('VITE_USE_EMULATOR') !== 'true' || env('VITE_FIREBASE_PROJECT_ID') !== 'window-dev') {
+  throw new Error('Demo data requires the window-dev emulators.')
+}
 const app = initializeApp({ apiKey: env('VITE_FIREBASE_API_KEY', 'demo-key'), authDomain: env('VITE_FIREBASE_AUTH_DOMAIN', 'localhost'), projectId: env('VITE_FIREBASE_PROJECT_ID', 'window-dev'), appId: env('VITE_FIREBASE_APP_ID', 'demo') })
 const auth = getAuth(app)
 const db = getFirestore(app)
@@ -54,13 +58,12 @@ async function seedVendor(v: SeedVendor, vendorIndex: number) {
   // Everything below goes through the same security rules as the app: new profiles start
   // with the free balances only, and each listing spends one upload.
   if (!(await getDoc(doc(db, 'users', uid))).exists()) {
-    await setDoc(doc(db, 'users', uid), { role: 'vendor', displayName: v.owner, username: v.owner.toLowerCase().replace(/[^a-z0-9]/g, ''), email: v.email, avatarUrl: null, location: null, interests: [], swipes: 5, superSwipes: 0, lastDailyGrant: null, appBonusGranted: false, hasShop: true, ageGroup: 'adult', guardianStatus: 'not_needed', guardianEmail: null, createdAt: serverTimestamp() })
+    await setDoc(doc(db, 'users', uid), { role: 'vendor', displayName: v.owner, username: v.owner.toLowerCase().replace(/[^a-z0-9]/g, ''), email: v.email, avatarUrl: null, location: null, interests: [], swipes: 5, superSwipes: 0, lastDailyGrant: null, appBonusGranted: false, hasShop: true, consent: { termsVersion: POLICY_VERSION, privacyVersion: POLICY_VERSION, agreedAt: Date.now() }, ageGroup: 'adult', guardianStatus: 'not_needed', guardianEmail: null, createdAt: serverTimestamp() })
   }
   if (!(await getDoc(doc(db, 'vendors', uid))).exists()) {
-    await setDoc(doc(db, 'vendors', uid), {
-      ownerUid: uid, ownerName: v.owner, ownerPhone: v.ownerPhone, ownerEmail: v.email, phoneVerified: true, emailVerified: true,
-      verified: false, tokens: 1, uploadsRemaining: 0, paymentIds: { upi: '', bank: '' }, primaryShopId: shopId, createdAt: serverTimestamp(),
-    })
+    await httpsCallable(functions, 'requestSellerCode')({ phone: v.ownerPhone })
+    await httpsCallable(functions, 'verifySeller')({ phone: v.ownerPhone, ownerName: v.owner, code: '123456' })
+    await setDoc(doc(db, 'vendors', uid), { primaryShopId: shopId }, { merge: true })
   }
   const storefront = (images[v.products[0]!.slug] ?? [])[0] ?? null
   const area = v.location.address.split(',')[0]!.trim()
@@ -76,26 +79,25 @@ async function seedVendor(v: SeedVendor, vendorIndex: number) {
     const id = `${uid.slice(0, 6)}-${p.slug}`
     if ((await getDoc(doc(db, 'products', id))).exists()) continue
     const vendor = (await getDoc(doc(db, 'vendors', uid))).data()!
-    if (vendor.uploadsRemaining + vendor.tokens * 10 <= 0) {
-      console.warn(`  ! ${v.name}: out of uploads, skipping ${p.slug}`)
-      break
-    }
+    if (vendor.uploadsRemaining + vendor.tokens * 10 <= 0) break // the free token covers 10 listings
     const lat = v.location.lat + Math.sin(i * 1.7) * 0.003
     const lng = v.location.lng + Math.cos(i * 1.3) * 0.003
     const batch = writeBatch(db)
     batch.set(doc(db, 'products', id), {
-      productCode: code(p.slug), vendorId: uid, vendorName: v.owner, shopId, shopName: v.name,
+      moderation: 'published', reserved: false, productCode: code(p.slug), vendorId: uid, vendorName: v.owner, shopId, shopName: v.name,
       title: p.title, description: p.description, tags: p.tags, category: p.tags[0] ?? 'other',
-      priceMin: p.priceMin, priceMax: p.priceMax, price: p.priceMin, currency: 'INR', imageUrls: imageUrls(p),
+      origin: 'India', saleTerms: 'Pickup only. Returns within seven days. No warranty.', sellerCare: 'Shop, Delhi, care@example.org',
+      priceMin: p.priceMin ?? 500, priceMax: p.priceMax ?? p.priceMin ?? 500, price: p.priceMin ?? 500, currency: 'INR', imageUrls: imageUrls(p),
       availability: p.availability ?? 'in_stock', paymentModes: p.paymentModes, superOnly: p.superOnly,
       lat, lng, geohash: geohashForLocation([lat, lng]), area, vendorTags: v.tags,
       createdAt: new Date(Date.now() - (i * 4 + vendorIndex) * 3_600_000), updatedAt: serverTimestamp(),
     })
-    batch.update(doc(db, 'vendors', uid), vendor.uploadsRemaining > 0 ? { uploadsRemaining: vendor.uploadsRemaining - 1 } : { tokens: vendor.tokens - 1, uploadsRemaining: 9 })
+    batch.update(doc(db, 'vendors', uid), vendor.uploadsRemaining > 0 ? { lastProductId: id, uploadsRemaining: vendor.uploadsRemaining - 1 } : { lastProductId: id, tokens: vendor.tokens - 1, uploadsRemaining: 9 })
     await batch.commit()
     added++
   }
-  console.log(`✔ ${v.name} (${v.email}): ${added} new products`)
+  const left = v.products.length - added
+  console.log(`✔ ${v.name} (${v.email}): ${added} new products${left > 0 ? ` (${left} catalogue items not listed: the free token covers 10)` : ''}`)
   await signOut(auth)
 }
 
@@ -104,9 +106,9 @@ async function seedBuyer() {
   if (!(await getDoc(doc(db, 'users', user.uid))).exists()) {
     await setDoc(doc(db, 'users', user.uid), {
       role: 'buyer', displayName: 'Demo Shopper', username: 'demoshopper', email: 'buyer@window.demo', avatarUrl: null,
-      location: { lat: 30.34, lng: 76.39, address: 'Thapar Institute', area: 'Thapar Institute' },
+      location: { lat: 30.34, lng: 76.39, address: 'Patiala', area: 'Patiala' },
       interests: ['clothing', 'shoes', 'interior'], swipes: 5, superSwipes: 0, lastDailyGrant: null, appBonusGranted: false, hasShop: false,
-      ageGroup: 'adult', guardianStatus: 'not_needed', guardianEmail: null, createdAt: serverTimestamp(),
+      consent: { termsVersion: POLICY_VERSION, privacyVersion: POLICY_VERSION, agreedAt: Date.now() }, ageGroup: 'adult', guardianStatus: 'not_needed', guardianEmail: null, createdAt: serverTimestamp(),
     })
   }
   // Balances only change on the server: claim the app bonus (2 super swipes) like the app does.

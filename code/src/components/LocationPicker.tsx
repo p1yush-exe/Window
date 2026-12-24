@@ -3,15 +3,15 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Button, ErrorBanner, cx, fieldClass } from '@/components/ui'
 import { ICON, MapPin } from '@/components/icons'
-import { DEFAULT_CENTER, getCurrentPosition, reverseGeocode, searchPlace, type LatLng } from '@/lib/geo'
+import { coarseLocation, DEFAULT_CENTER, getCurrentPosition, reverseGeocode, roundedPoint, searchPlace, type LatLng } from '@/lib/geo'
 import type { StoreLocation } from '@/lib/types'
 
 // Leaflet's default marker icons do not resolve under Vite; use an inline SVG pin.
 const pin = L.divIcon({
   className: '',
-  html: '<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;background:#00566d;border:3px solid #fff;transform:rotate(-45deg);margin:-28px 0 0 -14px"></div>',
+  html: '<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;background:#00566d;border:3px solid #fff;transform:rotate(-45deg)"></div>',
   iconSize: [28, 28],
-  iconAnchor: [14, 28],
+  iconAnchor: [14, 34],
 })
 
 interface Props {
@@ -34,24 +34,34 @@ export function LocationPicker({ value, onChange, searchable = true, compact = f
   const [results, setResults] = useState<StoreLocation[]>([])
   const [searching, setSearching] = useState(false)
 
-  async function place(p: LatLng, lookup = true) {
+  const selection = useRef(0)
+  const [locating, setLocating] = useState(false)
+
+  async function place(point: LatLng) {
+    const request = ++selection.current
+    const p = compact ? roundedPoint(point) : point
     marker.current?.setLatLng(p)
-    map.current?.setView(p, Math.max(map.current.getZoom(), 15))
-    let loc: StoreLocation = { lat: p.lat, lng: p.lng, address, area }
-    if (lookup) {
-      try {
-        loc = await reverseGeocode(p)
-      } catch {
-        loc = { lat: p.lat, lng: p.lng, address: `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` }
-      }
-      setAddress(loc.address)
-      setArea(loc.area)
+    map.current?.setView(p, Math.max(map.current.getZoom(), compact ? 13 : 15))
+    if (compact) onChange(coarseLocation({ ...p, address: '' }))
+    setLocating(true)
+    setError(null)
+    let loc: StoreLocation
+    try {
+      loc = await reverseGeocode(p)
+    } catch {
+      loc = { ...p, address: `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` }
     }
+    if (request !== selection.current) return
+    if (compact) loc = coarseLocation(loc)
+    setLocating(false)
+    setAddress(loc.address)
+    setArea(loc.area)
     onChange(loc)
   }
 
   async function search() {
-    if (q.trim().length < 2) return
+    if (searching) return
+    if (q.trim().length < 2) return setError('Enter at least two characters to search.')
     setSearching(true)
     setError(null)
     try {
@@ -65,7 +75,11 @@ export function LocationPicker({ value, onChange, searchable = true, compact = f
     }
   }
 
-  function pick(r: StoreLocation) {
+  function pick(result: StoreLocation) {
+    selection.current++
+    setLocating(false)
+    setError(null)
+    const r = compact ? coarseLocation(result) : result
     setResults([])
     setQ('')
     setAddress(r.address)
@@ -78,7 +92,7 @@ export function LocationPicker({ value, onChange, searchable = true, compact = f
   useEffect(() => {
     if (!mapEl.current || map.current) return
     const start = value ? { lat: value.lat, lng: value.lng } : DEFAULT_CENTER
-    const m = L.map(mapEl.current, { zoomControl: true, attributionControl: true }).setView(start, value ? 16 : 13)
+    const m = L.map(mapEl.current, { zoomControl: true, attributionControl: true }).setView(start, value && !compact ? 16 : 13)
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -101,8 +115,9 @@ export function LocationPicker({ value, onChange, searchable = true, compact = f
     setBusy(true)
     setError(null)
     try {
+      const previous = selection.current
       const p = await getCurrentPosition()
-      await place(p)
+      if (previous === selection.current) await place(p)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not get your location')
     } finally {
@@ -117,18 +132,18 @@ export function LocationPicker({ value, onChange, searchable = true, compact = f
           <div className="flex gap-2">
             <input
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => { setQ(e.target.value); setResults([]) }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
                   void search()
                 }
               }}
-              placeholder="Search an area, landmark or city"
+              placeholder="Area or city"
               aria-label="Search for an area, landmark or city"
               type="search"
               enterKeyHint="search"
-              className={cx(fieldClass, 'flex-1')}
+              className={cx(fieldClass, 'min-w-0 flex-1')}
             />
             <Button type="button" variant="secondary" onClick={() => void search()} loading={searching}>Search</Button>
           </div>
@@ -152,7 +167,10 @@ export function LocationPicker({ value, onChange, searchable = true, compact = f
           <MapPin {...ICON} size={16} /> Use my GPS location
         </Button>
       </div>
-      <p className="font-mono text-[12px] text-pencil-gray">Drag the pin or tap the map to adjust.</p>
+      <p role="status" className="text-[14px] text-pencil-gray">
+        {locating ? 'Finding the area…' : compact && address ? <strong className="text-teal">Selected area · {address}</strong> : 'Tap the map or drag the pin to choose a spot.'}
+      </p>
+      <p className="text-[13px] leading-snug text-pencil-gray">Nominatim receives your search or {compact ? 'rounded' : 'exact'} pin for address lookup.</p>
       {!compact && (
         <label className="block">
           <span className="mb-1 block">Address</span>
@@ -169,7 +187,6 @@ export function LocationPicker({ value, onChange, searchable = true, compact = f
           />
         </label>
       )}
-      {compact && address && <p className="text-[14px] text-charcoal">{address}</p>}
       <ErrorBanner message={error} />
     </div>
   )

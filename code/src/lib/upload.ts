@@ -11,28 +11,29 @@ const QUALITY = 0.82
 
 /** Downscale and re-encode on the device so uploads are small and EXIF (incl. GPS) is dropped. */
 export async function compressImage(file: Blob): Promise<Blob> {
-  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return file
+  let bmp: ImageBitmap | undefined
   try {
-    const bmp = await createImageBitmap(file)
+    bmp = await createImageBitmap(file)
     const scale = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height))
-    if (scale === 1 && file.size < 600_000) return file
     const w = Math.round(bmp.width * scale)
     const h = Math.round(bmp.height * scale)
     const canvas = document.createElement('canvas')
     canvas.width = w
     canvas.height = h
     const ctx = canvas.getContext('2d')
-    if (!ctx) return file
+    if (!ctx) throw new Error('Canvas unavailable')
     ctx.drawImage(bmp, 0, 0, w, h)
-    bmp.close?.()
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY))
-    return blob && blob.size < file.size ? blob : file
+    if (!blob) throw new Error('Image encoding failed')
+    return blob
   } catch {
-    return file
+    throw new Error('Could not prepare a private copy. Choose another photo or update your browser.')
+  } finally {
+    bmp?.close()
   }
 }
 
-export function uploadImage(file: Blob, onProgress?: (p: UploadProgress) => void, folder = 'window/products'): Promise<string> {
+function uploadImage(file: Blob, onProgress?: (p: UploadProgress) => void, folder = 'window/products'): Promise<string> {
   if (!env.uploadsEnabled) {
     return Promise.reject(new Error('Image uploads are not configured. Paste image URLs instead.'))
   }
@@ -66,14 +67,6 @@ export async function uploadPhoto(file: Blob, onProgress?: (p: UploadProgress) =
   return uploadImage(small, onProgress, folder)
 }
 
-/** Asks for camera and gallery permission ahead of time (no-op on the web). */
-export async function requestCameraPermission(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return
-  const { Camera } = await import('@capacitor/camera')
-  const cur = await Camera.checkPermissions()
-  if (cur.camera !== 'granted' || cur.photos !== 'granted') await Camera.requestPermissions({ permissions: ['camera', 'photos'] })
-}
-
 /**
  * Picks photos: native gallery/camera on Android via Capacitor Camera,
  * otherwise resolves to null so the caller falls back to <input type=file>.
@@ -81,9 +74,8 @@ export async function requestCameraPermission(): Promise<void> {
 export async function pickNativePhotos(limit: number, source: 'photos' | 'camera'): Promise<Blob[] | null> {
   if (!Capacitor.isNativePlatform()) return null
   const { Camera, CameraResultType, CameraSource } = await import('@capacitor/camera')
-  const perm = await Camera.requestPermissions({ permissions: source === 'camera' ? ['camera'] : ['photos'] })
-  if ((source === 'camera' && perm.camera === 'denied') || (source === 'photos' && perm.photos === 'denied')) {
-    throw new Error(`${source === 'camera' ? 'Camera' : 'Photo'} permission is off for Window. Allow it in Settings → Apps → Window → Permissions.`)
+  if (source === 'camera' && (await Camera.requestPermissions({ permissions: ['camera'] })).camera === 'denied') {
+    throw new Error('Allow camera access in Settings → Apps → Window → Permissions.')
   }
   if (source === 'camera' || limit === 1) {
     let photo

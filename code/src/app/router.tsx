@@ -24,7 +24,6 @@ import { ShopEditPage } from '@/features/vendor/ShopEditPage'
 import { VendorMePage } from '@/features/vendor/VendorMePage'
 import { EditProductPage } from '@/features/vendor/EditProductPage'
 import { LegalPage } from '@/features/legal/LegalPage'
-import { ConsentBanner } from '@/features/legal/ConsentBanner'
 import { SupportPage, SupportTicketPage } from '@/features/support/SupportPages'
 
 export function AppRouter() {
@@ -91,7 +90,6 @@ export function AppRouter() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
-      <ConsentBanner />
     </BrowserRouter>
   )
 }

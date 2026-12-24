@@ -5,7 +5,6 @@ import { ArrowLeftRight, Plus, Store, User } from '@/components/icons'
 import { useSession } from '@/features/auth/AuthProvider'
 import { listenMatches, listenVendorLikes } from '@/lib/db'
 import { setMode } from '@/lib/mode'
-import { requestCameraPermission } from '@/lib/upload'
 
 /** Seller chrome in corner notches: wordmark top-left, swap top-right, shop bottom-left, plus bottom-centre, profile bottom-right. */
 export function VendorShell() {
@@ -20,9 +19,6 @@ export function VendorShell() {
   const [unread, setUnread] = useState(0)
   useEffect(() => listenVendorLikes(profile.uid, (ls) => setPending(ls.filter((l) => l.status === 'pending').length)), [profile.uid])
   useEffect(() => listenMatches(profile.uid, 'vendor', (ms) => setUnread(ms.filter((m) => (m.unread?.[profile.uid] ?? 0) > 0).length)), [profile.uid])
-  useEffect(() => {
-    void requestCameraPermission().catch(() => undefined)
-  }, [])
 
   function switchToShopper() {
     setMode('shopper')

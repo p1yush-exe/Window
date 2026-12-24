@@ -8,7 +8,7 @@ import { ImageCropper } from '@/components/ImageCropper'
 import { ProgressRail } from '@/components/ProgressRail'
 import { useSession } from '@/features/auth/AuthProvider'
 import { createProduct, uploadsLeft, type ProductInput } from '@/lib/db'
-import { compressImage, uploadImage } from '@/lib/upload'
+import { compressImage, uploadPhoto } from '@/lib/upload'
 import { ProductForm } from './ProductForm'
 import { useOwnerShops, useVendor } from './useVendor'
 
@@ -41,11 +41,15 @@ export function NewProductPage() {
   const left = uploadsLeft(vendor)
 
   async function captured(blob: Blob) {
-    // Camera frames are already small; only gallery files need shrinking before the cropper.
     setStage('processing')
-    const small = blob.size > 400_000 ? await compressImage(blob) : blob
-    setRaw(small)
-    setStage('crop')
+    setError(null)
+    try {
+      setRaw(blob.size > 400_000 ? await compressImage(blob) : blob)
+      setStage('crop')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Choose a different photo.')
+      setStage('capture')
+    }
   }
 
   async function publish(input: ProductInput, shopId: string) {
@@ -54,7 +58,7 @@ export function NewProductPage() {
     setBusy(true)
     setError(null)
     try {
-      const url = await uploadImage(photo, undefined, 'window/products')
+      const url = await uploadPhoto(photo, undefined, 'window/products')
       const r = await createProduct(vendor, shop, { ...input, imageUrls: [url] })
       setResult({ id: r.id, code: r.productCode })
       setStage('done')
@@ -75,6 +79,7 @@ export function NewProductPage() {
     )
   }
 
+  if (stage === 'capture' && error) return <div className="p-4"><ErrorBanner message={error} /><Button onClick={() => setError(null)}>Choose another photo</Button></div>
   if (stage === 'capture') return <CameraCapture onCapture={(b) => void captured(b)} onCancel={() => navigate('/vendor/home')} />
   if (stage === 'processing') return <div role="status" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-night-ink text-white"><Spinner className="h-8 w-8" /><p className="text-[14px] font-bold uppercase">Preparing photo…</p></div>
   if (stage === 'crop' && raw) return <ImageCropper blob={raw} onDone={(b) => { setPhoto(b); setStage('form') }} onCancel={() => setStage('capture')} />

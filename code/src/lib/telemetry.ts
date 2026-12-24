@@ -1,4 +1,4 @@
-// Lightweight client-side telemetry for the evaluation metrics in the proposal.
+// Lightweight client-side telemetry for optional on-device performance metrics.
 // Kept in localStorage so the /metrics page can show numbers from this device.
 // Nothing is recorded unless the person opted in to on-device metrics, and nothing
 // is ever sent off the device.

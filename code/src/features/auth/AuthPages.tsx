@@ -12,8 +12,7 @@ export function AuthFrame({ title, subtitle, children, footer }: { title: string
     <main id="main" className="flex min-h-dvh flex-col justify-center bg-canvas px-6 py-12 pt-safe">
       <div className="mx-auto w-full max-w-sm">
         <div className="mb-8 text-center">
-          <Link to="/" className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-teal text-3xl text-white" aria-label="Window home"><span aria-hidden="true">◫</span></Link>
-          <h1 className="text-3xl font-normal text-charcoal">Window</h1>
+          <h1><Link to="/" className="window-wordmark" aria-label="Window home">WINDOW</Link></h1>
           <p className="mt-1 text-sm text-pencil-gray">{subtitle}</p>
         </div>
         <div className="rounded-2xl bg-white p-6 border-2 border-faded-gray">

@@ -62,6 +62,11 @@ export function ProductPage() {
         <p className="font-mono text-[11px] text-pencil-gray uppercase">{product.paymentModes?.join(' · ') || 'ask the seller'}</p>
         <Link to={`/shop/${product.shopId}`} className="mt-2 inline-block py-1 font-mono text-[12px] text-link uppercase underline">Shop: {product.shopName || product.vendorName}</Link>
         {product.description && <p className="mt-3 text-[15px] leading-relaxed whitespace-pre-wrap text-charcoal">{product.description}</p>}
+        <dl className="mt-4 space-y-2 break-words whitespace-pre-wrap text-sm text-charcoal">
+          {product.origin && <div><dt className="font-bold">Country of origin</dt><dd>{product.origin}</dd></div>}
+          {product.saleTerms && <div><dt className="font-bold">Prices, delivery and returns</dt><dd>{product.saleTerms}</dd></div>}
+          {product.sellerCare && <div><dt className="font-bold">Seller and customer care</dt><dd>{product.sellerCare}</dd></div>}
+        </dl>
 
         <div className="mt-4 flex gap-2">
           {isOwner ? (

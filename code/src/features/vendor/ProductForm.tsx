@@ -21,6 +21,9 @@ export function ProductForm({ shops, initial, submitLabel, busy, onSubmit }: Pro
   const [tags, setTags] = useState<string[]>(initial?.tags ?? [])
   const [title, setTitle] = useState(initial?.title ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
+  const [origin, setOrigin] = useState(initial?.origin ?? '')
+  const [saleTerms, setSaleTerms] = useState(initial?.saleTerms ?? '')
+  const [sellerCare, setSellerCare] = useState(initial?.sellerCare ?? '')
   const [lowText, setLowText] = useState(initial?.priceMin != null ? String(initial.priceMin) : '')
   const [highText, setHighText] = useState(initial?.priceMax != null ? String(initial.priceMax) : '')
   const [shopId, setShopId] = useState(initial?.shopId ?? shops[0]?.id ?? '')
@@ -30,7 +33,7 @@ export function ProductForm({ shops, initial, submitLabel, busy, onSubmit }: Pro
 
   const low = Number(lowText)
   const high = Number(highText)
-  const rangeReady = lowText !== '' && highText !== '' && Number.isFinite(low) && Number.isFinite(high) && low >= 0 && high >= low
+  const rangeReady = lowText !== '' && highText !== '' && Number.isFinite(low) && Number.isFinite(high) && low > 0 && high >= low && high <= 1_000_000_000
   const words = countWords(description)
 
   useEffect(() => {
@@ -43,13 +46,15 @@ export function ProductForm({ shops, initial, submitLabel, busy, onSubmit }: Pro
     if (tags.length === 0) return setError('Pick at least one tag')
     if (title.trim().length < 2) return setError('Give the product a name')
     if (words > MAX_WORDS) return setError(`Description must be ${MAX_WORDS} words or fewer`)
-    if ((lowText !== '' || highText !== '') && !rangeReady) return setError('Enter a valid price range (low to high)')
+    if (origin.trim().length < 2 || saleTerms.trim().length < 10 || sellerCare.trim().length < 10) return setError('Add the country of origin, sale terms and public seller details.')
+    if (!rangeReady) return setError('Enter a valid price range (low to high)')
     if (!shopId) return setError('Choose which shop this belongs to')
     if (modes.length === 0) return setError('Choose at least one payment mode')
     void onSubmit(
       {
         title: title.trim(),
         description: description.trim(),
+        origin: origin.trim(), saleTerms: saleTerms.trim(), sellerCare: sellerCare.trim(),
         tags,
         priceMin: rangeReady ? low : null,
         priceMax: rangeReady ? high : null,
@@ -76,7 +81,7 @@ export function ProductForm({ shops, initial, submitLabel, busy, onSubmit }: Pro
       </div>
 
       <div>
-        <span className="label mb-1 block" id="cost-range-label">Cost range (INR)</span>
+        <span className="label mb-1 block" id="cost-range-label">Total price including tax (INR)</span>
         <div className="flex items-center gap-3">
           <input inputMode="decimal" placeholder="low" value={lowText} onChange={(e) => setLowText(e.target.value.replace(/[^\d.]/g, ''))} className={cx(fieldClass, 'text-center font-bold')} aria-label="Lowest price in rupees" />
           <span className="font-mono text-pencil-gray">–</span>
@@ -88,8 +93,13 @@ export function ProductForm({ shops, initial, submitLabel, busy, onSubmit }: Pro
             <p className="mt-1 font-mono text-[11px] text-pencil-gray uppercase">₹{low.toLocaleString('en-IN')} – ₹{high.toLocaleString('en-IN')} · drag to fine-tune</p>
           </div>
         )}
-        {!rangeReady && <p className="mt-1 font-mono text-[11px] text-pencil-gray uppercase">Leave empty to let buyers ask</p>}
+        <p className="mt-1 text-sm text-pencil-gray">For one price, enter it twice. For a range, list each variant and its total below.</p>
       </div>
+
+      <Input label="Country of origin" required maxLength={80} value={origin} onChange={(e) => setOrigin(e.target.value)} />
+      <Textarea label="Price breakdown and sale terms" required rows={4} maxLength={1500} value={saleTerms} onChange={(e) => setSaleTerms(e.target.value)} placeholder="Variant totals, tax and fees, delivery or pickup, returns, refunds, exchanges and warranty" />
+      <Textarea label="Public seller and customer care details" required rows={3} maxLength={500} value={sellerCare} onChange={(e) => setSellerCare(e.target.value)} placeholder="Business name, address, support phone and email, grievance contact" />
+      <p className="text-sm text-pencil-gray">These details are public. Use business contacts only.</p>
 
       <Select label={shops.length > 1 ? 'Which shop is this from?' : 'Shop'} name="shopId" value={shopId} onChange={(e) => setShopId(e.target.value)}>
         {shops.length === 0 && <option value="">No shop yet · create one in Shop management</option>}
@@ -108,7 +118,7 @@ export function ProductForm({ shops, initial, submitLabel, busy, onSubmit }: Pro
             )
           })}
         </div>
-        <p className="mt-1 font-mono text-[11px] text-pencil-gray uppercase">Preset for the prototype · setup comes later</p>
+        <p className="mt-1 font-mono text-[11px] text-pencil-gray uppercase">Choose the methods you accept in your shop.</p>
       </div>
 
       <label className="flex cursor-pointer items-center gap-3 border-2 border-faded-gray p-3 bg-white">

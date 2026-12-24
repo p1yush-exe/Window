@@ -5,6 +5,13 @@ import { SUPPORT_EMAIL } from '../../src/legal/policy.js'
 /** Distinct people who must report a product before it is hidden pending review. */
 export const REPORT_HIDE_THRESHOLD = 3
 
+/** Only the latest request for the current pending guardian can change the account. */
+export function currentGuardian(user: Record<string, unknown> | undefined, link: Record<string, unknown> | undefined) {
+  return user?.ageGroup === 'teen' && user.guardianStatus === 'pending'
+    && typeof link?.requestId === 'string' && link.requestId === user.guardianRequestId
+    && typeof link.email === 'string' && link.email === user.guardianEmail
+}
+
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 }
@@ -17,12 +24,12 @@ export function guardianEmailText(childName: string, link: string, days: number,
       '',
       `${childName} signed up for Window, a local marketplace app where people swipe on products from nearby sellers and chat with them. They said they are between 13 and 17 and gave your email as their parent or guardian.`,
       '',
-      'Until you confirm, they can only browse. Once you confirm, they can like products, chat with sellers, buy swipe bundles and open a shop.',
+      'Until you confirm, they can only browse. Once you confirm, they can like products and chat with sellers. Only adults can buy paid features or sell.',
       '',
       `Confirm or decline here (the link works for ${days} days):`,
       link,
       '',
-      `What we collect and why: ${privacyUrl}. We show no ads to anyone and never track children.`,
+      `What we collect and why: ${privacyUrl}. We use saved preferences and swipe history to order listings.`,
       `If you did not expect this email, you can ignore it, or reply to ${SUPPORT_EMAIL} and we will delete the account.`,
       '',
       'Window',
@@ -43,7 +50,7 @@ export function guardianPage(p: PageState): string {
     body = `
       <h1>Confirm ${name}'s Window account</h1>
       <p>${name} signed up for Window, a local marketplace where people swipe on products from nearby sellers and chat with them. They said they are 13 to 17 years old.</p>
-      <p>If you agree, they can like products, chat with sellers, buy swipe bundles and open a shop. Window shows no ads to anyone and does not track children. Read the <a href="${escapeHtml(p.privacyUrl)}">privacy policy</a>.</p>
+      <p>If you agree, they can like products and chat with sellers. Only adults can buy paid features or sell. Window uses preferences and swipe history to order listings. Read the <a href="${escapeHtml(p.privacyUrl)}">privacy policy</a>.</p>
       ${p.error ? `<p role="alert" class="err">${escapeHtml(p.error)}</p>` : ''}
       <form method="post">
         <input type="hidden" name="token" value="${escapeHtml(p.token)}">

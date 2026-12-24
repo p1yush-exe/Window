@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 const catalog = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url), 'utf8'))
 const outPath = new URL('./seed-images.json', import.meta.url)
 const existing = existsSync(outPath) ? JSON.parse(readFileSync(outPath, 'utf8')) : {}
-const UA = { 'User-Agent': 'WindowSeed/0.1 (UCS503P course project)' }
+const UA = { 'User-Agent': 'WindowCatalog/1.0 (development fixtures)' }
 
 async function search(q) {
   const url = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=10&gsrsearch=${encodeURIComponent(q + ' filetype:bitmap')}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=800`

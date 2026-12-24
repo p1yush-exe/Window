@@ -42,7 +42,7 @@ describe('server-side prices', () => {
 describe('teen access', () => {
   it('adults and confirmed teens have full access; pending teens do not', () => {
     expect(fullAccess({ ageGroup: 'adult', guardianStatus: 'not_needed' })).toBe(true)
-    expect(fullAccess({})).toBe(true)
+    expect(fullAccess({})).toBe(false)
     expect(fullAccess({ ageGroup: 'teen', guardianStatus: 'pending' })).toBe(false)
     expect(fullAccess({ ageGroup: 'teen', guardianStatus: 'verified' })).toBe(true)
     expect(fullAccess(null)).toBe(false)

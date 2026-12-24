@@ -1,25 +1,13 @@
-# Window
+# Window 1.1.0 Android preview
 
-Swipe-based shopping that connects buyers directly with local sellers.
-UCS503P course project, Thapar Institute of Engineering and Technology.
+Install Window-preview-1.1.0.apk from the [GitHub prerelease](https://github.com/p1yush-exe/Window/releases/tag/preview-1.1.0) on Android 7 or newer. Window Preview installs separately from Window.
 
-- **Website**: https://window-beige.vercel.app
-- **Android APK**: https://github.com/p1yush-exe/Window/releases/latest
-- **Docs**: https://p1yush-exe.github.io/Window
+Tap the storefront, then browse cards and switch roles with the top-right arrows. Tap Preview for the card studio and sample shop. Swipes, chats, stock and styling use local sample data and reset when you reload the app. Real accounts, orders and payments are disabled.
 
-- **App code**: [`code/`](code) (Vite + React + Capacitor + Firebase). See [docs/setup.md](docs/setup.md).
-- **Docs**: [`docs/`](docs), built with mkdocs and published on every push to `main`.
-- **Reports**: `project-proposal/`, `project-report-prototype-stage/`, `project-report-final/`.
-- **Journals**: one folder per team member under `journals/`.
+## Build the sample
 
-## Quick start
+Use Node 22 and pnpm in the code directory. Run pnpm install --frozen-lockfile and pnpm run build:preview. Serve dist-preview at the site root with an index.html fallback.
 
-```shell
-cd code
-pnpm install
-pnpm emulators      # local Firebase (Auth + Firestore)
-pnpm seed:emu       # demo sellers and products
-pnpm dev:emu        # http://localhost:5173
-```
+For Android use JDK 21 and Android SDK 36. Set WINDOW_PREVIEW=1, run pnpm exec cap sync android, then run the Gradle wrapper with -PwindowPreview assembleDebug from code/android. Use both preview settings together in a separate checkout. Keep private signing credentials outside the repository.
 
-Demo password for all seeded accounts: `window123`.
+The regular build requires a configured backend and operator details. This preview is for UI testing only.

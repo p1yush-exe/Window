@@ -1,9 +1,11 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
+const preview = process.env.WINDOW_PREVIEW === '1'
 const config: CapacitorConfig = {
-  appId: 'app.window.shop',
-  appName: 'Window',
-  webDir: 'dist',
+  ...(preview ? { includePlugins: ['@capacitor/app','@capacitor/haptics','@capacitor/status-bar'] } : {}),
+  appId: preview ? 'app.window.shop.preview' : 'app.window.shop',
+  appName: preview ? 'Window Preview' : 'Window',
+  webDir: preview ? 'dist-preview' : 'dist',
   overrideUserAgent:
     'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
   server: {

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
-import { escapeHtml, guardianPage, validCheckoutSignature, validWebhookSignature } from './safety.js'
+import { currentGuardian, escapeHtml, guardianPage, validCheckoutSignature, validWebhookSignature } from './safety.js'
 
 test('checkout signatures must match the order, payment and secret', () => {
   const sig = createHmac('sha256', 'shh').update('order_1|pay_1').digest('hex')
@@ -27,4 +27,14 @@ test('guardian page escapes names and needs a deliberate POST', () => {
   assert.ok(html.includes(escapeHtml('<script>x</script>')))
   assert.match(html, /method="post"/)
   assert.match(html, /name="confirm"/)
+})
+
+test('guardian links expire on resend, address change, acceptance or refusal', () => {
+  const link = { email: 'parent@example.org', requestId: 'one' }
+  const user = { ageGroup: 'teen', guardianStatus: 'pending', guardianRequestId: 'one', guardianEmail: link.email }
+  assert.equal(currentGuardian(user, link), true)
+  assert.equal(currentGuardian(user, undefined), false)
+  for (const change of [{ guardianEmail: 'other@example.org' }, { guardianRequestId: 'two' }, { guardianStatus: 'verified' }, { guardianStatus: 'declined' }]) {
+    assert.equal(currentGuardian({ ...user, ...change }, link), false)
+  }
 })

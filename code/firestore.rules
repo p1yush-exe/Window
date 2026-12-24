@@ -6,14 +6,25 @@ rules_version = '2';
 // cost a swipe, super-swipe claims, refunds, orders and purchases are written by Cloud
 // Functions (functions/src/economy.ts), never by clients. Profiles and seller contact
 // details are private to their owner. 13–17 year olds need a verified parent/guardian
-// before they can chat or open a shop.
+// before they can chat. Opening a shop requires an adult account.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function signedIn() { return request.auth != null; }
+    // A real account. Guest sessions (Firebase anonymous auth) only get their swipe rows.
+    function provider() { return request.auth.token.get('firebase', {}).get('sign_in_provider', 'custom'); }
+    function signedIn() { return request.auth != null && provider() != 'anonymous'; }
+    function isGuest() { return request.auth != null && provider() == 'anonymous'; }
+    function isSession(uid) { return request.auth != null && request.auth.uid == uid; }
     function isUser(uid) { return signedIn() && request.auth.uid == uid; }
-    function isVendor() { return signedIn() && exists(/databases/$(database)/documents/vendors/$(request.auth.uid)); }
+    function isVendor() {
+      return signedIn() && fullAccess(request.auth.uid) && profileOf(request.auth.uid).ageGroup == 'adult'
+        && get(/databases/$(database)/documents/vendors/$(request.auth.uid)).data.get('contactCheck', '') == 'server-v1';
+    }
+    function canContact(a, b) {
+      return !exists(/databases/$(database)/documents/users/$(a)/blocks/$(b))
+        && !exists(/databases/$(database)/documents/users/$(b)/blocks/$(a));
+    }
     function matchDoc(id) { return get(/databases/$(database)/documents/matches/$(id)).data; }
     function productDoc(id) { return get(/databases/$(database)/documents/products/$(id)).data; }
     function likeAfter(id) { return getAfter(/databases/$(database)/documents/likes/$(id)).data; }
@@ -23,9 +34,11 @@ service cloud.firestore {
     function validAvailability(v) { return v in ['in_stock', 'low', 'out_of_stock']; }
     function nonNegInt(v) { return v is int && v >= 0; }
     function profileOf(uid) { return get(/databases/$(database)/documents/users/$(uid)).data; }
-    // Adults, and teens whose parent/guardian confirmed (older profiles count as adults).
+    // Adults, and teens whose parent/guardian confirmed.
     function fullAccess(uid) {
-      return profileOf(uid).get('ageGroup', 'adult') != 'teen' || profileOf(uid).get('guardianStatus', '') == 'verified';
+      let p = profileOf(uid);
+      return (p.ageGroup == 'adult' && p.guardianStatus == 'not_needed')
+        || (p.ageGroup == 'teen' && p.guardianStatus == 'verified');
     }
 
     // ---------- users ----------
@@ -35,7 +48,7 @@ service cloud.firestore {
           && (!('location' in d) || d.location == null || (d.location is map && d.location.lat is number && d.location.lng is number));
       }
       function validAge(d) {
-        return (d.get('ageGroup', 'adult') == 'adult' && d.get('guardianStatus', 'not_needed') == 'not_needed')
+        return (d.ageGroup == 'adult' && d.guardianStatus == 'not_needed')
           || (d.get('ageGroup', '') == 'teen' && d.get('guardianStatus', '') == 'pending'
               && d.get('guardianEmail', '') is string && d.get('guardianEmail', '').matches('^[^@ ]+@[^@ ]+[.][^@ ]+$'));
       }
@@ -48,27 +61,54 @@ service cloud.firestore {
         && request.resource.data.get('superSwipes', 0) == 0
         && request.resource.data.get('appBonusGranted', false) == false
         && validPrefs(request.resource.data)
-        && validAge(request.resource.data);
+        && validAge(request.resource.data)
+        && !request.resource.data.keys().hasAny(['guardianEmailSentAt','guardianRequestId','guardianVerifiedAt','guardianDecisionAt'])
+        && request.resource.data.consent.termsVersion == '2026-12-24'
+        && request.resource.data.consent.privacyVersion == '2026-12-24'
+        && request.resource.data.consent.agreedAt is int
+        && request.resource.data.consent.agreedAt > 0;
       // Owners edit their details; balances, grants and age/consent status are server-only.
       allow update: if isUser(uid)
-        && unchanged('role')
+        && unchanged('role') && same('consent')
         && same('swipes') && same('superSwipes') && same('appBonusGranted') && same('lastDailyGrant')
         && same('ageGroup') && same('guardianStatus')
-        && (same('guardianEmail') || resource.data.get('guardianStatus', '') == 'pending')
+        && same('guardianRequestId') && same('guardianEmailSentAt') && same('guardianVerifiedAt') && same('guardianDecisionAt')
+        && (same('guardianEmail') || (resource.data.get('guardianStatus', '') == 'pending' && validAge(request.resource.data)))
         && validPrefs(request.resource.data);
       allow delete: if false;
 
+      // The swipe table: one row per user and product (accepted / rejected / queued).
+      // Accepted rows are written by the swipe function together with the like.
       match /swipes/{productId} {
-        allow read: if isUser(uid);
-        // Left swipes only; right swipes are written by the swipe function with the like.
-        allow create, update: if isUser(uid) && request.resource.data.direction == 'left';
-        allow delete: if false;
+        function rowStatus(d) { return d.get('status', d.get('direction', '') == 'left' ? 'rejected' : 'accepted'); }
+        function validRow(d) {
+          return d.productId == productId
+            && d.tags is list && d.tags.size() <= 6
+            && (
+              (d.status == 'rejected' && d.direction == 'left')
+              // Guests keep likes for later; real accounts must like through the server.
+              || (d.status == 'queued' && d.direction == 'right' && d.type in ['swipe', 'super'] && isGuest())
+            );
+        }
+        allow read: if isSession(uid);
+        allow create: if isSession(uid) && validRow(request.resource.data);
+        allow update: if isSession(uid) && rowStatus(resource.data) in ['rejected', 'queued'] && validRow(request.resource.data);
+        // Undo a left swipe, or drop a queued guest like.
+        allow delete: if isSession(uid) && rowStatus(resource.data) in ['rejected', 'queued'];
+      }
+
+      match /blocks/{other} {
+        allow read, delete: if isUser(uid);
+        allow create: if isUser(uid) && uid != other
+          && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time;
       }
 
       match /notifications/{nid} {
         allow read, update, delete: if isUser(uid);
         // A vendor writing an availability/match notification to a buyer they matched or accepted.
         allow create: if signedIn()
+          && canContact(uid, request.auth.uid)
           && request.resource.data.type in ['availability', 'match']
           && request.resource.data.matchId is string
           && (
@@ -89,17 +129,14 @@ service cloud.firestore {
       }
       function uploadsLeft(d) { return d.uploadsRemaining + d.tokens * 10; }
       allow read: if isUser(vendorId);
-      // One free token to start; teens need guardian consent to sell.
-      allow create: if isUser(vendorId)
-        && fullAccess(vendorId)
-        && request.resource.data.ownerUid == vendorId
-        && validVendor(request.resource.data)
-        && request.resource.data.tokens == 1
-        && request.resource.data.uploadsRemaining == 0
-        && request.resource.data.verified == false;
+      // Only the contact-verification function can issue the initial token or attest contacts.
+      allow create: if false;
       // Tokens and uploads can only go down here (spent on uploads); purchases credit them server-side.
       allow update: if isUser(vendorId)
         && unchanged('ownerUid') && unchanged('verified')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'ownerName', 'paymentIds', 'primaryShopId', 'lastProductId', 'tokens', 'uploadsRemaining'
+        ])
         && validVendor(request.resource.data)
         && request.resource.data.tokens <= resource.data.tokens
         && uploadsLeft(request.resource.data) <= uploadsLeft(resource.data);
@@ -139,7 +176,13 @@ service cloud.firestore {
     // ---------- products ----------
     match /products/{productId} {
       function validProduct(d) {
-        return d.title is string && d.title.size() > 0 && d.title.size() <= 120
+        return !d.keys().hasAny(['claimedBy', 'claimedByName', 'claimedAt'])
+          && d.title is string && d.title.size() > 0 && d.title.size() <= 120
+          && d.currency == 'INR' && d.priceMin is number && d.priceMax is number
+          && d.priceMin > 0 && d.priceMax >= d.priceMin && d.priceMax <= 1000000000 && d.price == d.priceMin
+          && d.origin is string && d.origin.size() >= 2 && d.origin.size() <= 80
+          && d.saleTerms is string && d.saleTerms.size() >= 10 && d.saleTerms.size() <= 1500
+          && d.sellerCare is string && d.sellerCare.size() >= 10 && d.sellerCare.size() <= 500
           && validAvailability(d.availability)
           && d.tags is list && d.tags.size() <= 3
           && d.vendorTags is list && d.vendorTags.size() <= 3
@@ -149,21 +192,25 @@ service cloud.firestore {
       }
       function vendorPath() { return /databases/$(database)/documents/vendors/$(request.auth.uid); }
       function uploads(d) { return d.uploadsRemaining + d.tokens * 10; }
-      allow read: if true;
+      // The published marker is only set on sanitised listings. Legacy documents start private.
+      allow read: if resource == null || resource.data.moderation == 'published'
+        || (signedIn() && resource.data.vendorId == request.auth.uid);
       // Every new listing spends exactly one upload in the same batch.
       allow create: if isVendor()
         && request.resource.data.vendorId == request.auth.uid
         && get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.ownerUid == request.auth.uid
         && validProduct(request.resource.data)
-        && request.resource.data.get('moderation', null) == null
-        && request.resource.data.get('claimedBy', null) == null
+        && request.resource.data.moderation == 'published'
+        && request.resource.data.reserved == false
+        && getAfter(vendorPath()).data.lastProductId == productId
         && uploads(getAfter(vendorPath()).data) == uploads(get(vendorPath()).data) - 1;
-      // The owner edits; moderation is the Window team's, and a claim can only be released.
-      allow update: if signedIn()
+      // Reservation changes and moderation are server-only.
+      allow update: if isVendor()
         && resource.data.vendorId == request.auth.uid
         && unchanged('vendorId')
         && same('moderation')
-        && (same('claimedBy') || request.resource.data.get('claimedBy', null) == null)
+        && same('reserved')
+        && get(/databases/$(database)/documents/shops/$(request.resource.data.shopId)).data.ownerUid == request.auth.uid
         && validProduct(request.resource.data);
       allow delete: if signedIn() && resource.data.vendorId == request.auth.uid;
     }
@@ -201,11 +248,15 @@ service cloud.firestore {
       // auto-matches are created by the server).
       allow create: if signedIn()
         && validMatch(request.resource.data)
+        && canContact(request.resource.data.buyerUid, request.auth.uid)
+        && fullAccess(request.auth.uid)
         && request.resource.data.vendorId == request.auth.uid
         && likeAfter(matchId).status == 'accepted'
         && likeAfter(matchId).vendorId == request.auth.uid;
       allow update: if participant()
-        && unchanged('buyerUid') && unchanged('vendorId') && unchanged('productId');
+        && unchanged('buyerUid') && unchanged('vendorId') && unchanged('productId')
+        && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unread'])
+            || canContact(resource.data.buyerUid, resource.data.vendorId));
       allow delete: if false;
 
       match /messages/{messageId} {
@@ -215,6 +266,7 @@ service cloud.firestore {
         }
         allow read: if isParticipant();
         allow create: if isParticipant()
+          && canContact(parentMatch().buyerUid, parentMatch().vendorId)
           && fullAccess(request.auth.uid)
           && request.resource.data.senderUid == request.auth.uid
           && request.resource.data.body is string
@@ -269,7 +321,11 @@ service cloud.firestore {
         && request.resource.data.resolvedBy == null
         && request.resource.data.disputed == false
         && request.resource.data.escalatedAt == null
-        && request.resource.data.aiConsent == true
+        && request.resource.data.aiConsent == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.keys().hasOnly(['uid','userName','role','category','subject','relatedLikeId',
+          'relatedProductTitle','status','resolvedBy','disputed','aiConsent','assistantTyping','escalatedAt',
+          'createdAt','updatedAt','lastMessageAt'])
         && !('deletionApproved' in request.resource.data)
         && request.resource.data.category in ['super_swipe_refund', 'payment', 'account', 'data_request', 'account_deletion', 'report', 'other']
         && request.resource.data.subject is string
@@ -298,6 +354,8 @@ service cloud.firestore {
           && ticketAfter().uid == request.auth.uid
           && ticketAfter().status != 'resolved'
           && request.resource.data.sender == 'customer'
+          && request.resource.data.keys().hasOnly(['sender','body','createdAt','clientTs'])
+          && request.resource.data.createdAt == request.time
           && request.resource.data.body is string
           && request.resource.data.body.size() > 0
           && request.resource.data.body.size() <= 2000;

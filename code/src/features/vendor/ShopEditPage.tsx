@@ -64,7 +64,8 @@ export function ShopEditPage() {
         <Input label="Website (optional)" name="website" type="text" inputMode="url" value={shop.website ?? ''} onChange={(e) => patch({ website: e.target.value })} />
         <PhotoField label="Storefront photo" value={shop.storefrontUrl} onChange={(storefrontUrl) => patch({ storefrontUrl })} aspect="aspect-[4/3]" folder="window/storefronts" />
         <div>
-          <span className="label mb-1 block">Location</span>
+          <span className="label mb-1 block">Public shop location</span>
+          <p className="mb-2 text-[14px] text-pencil-gray">Anyone can see this address and exact map pin.</p>
           <LocationPicker value={shop.location} onChange={(location) => patch({ location })} searchable />
         </div>
         <ErrorBanner message={error} />

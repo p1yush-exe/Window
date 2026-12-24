@@ -27,7 +27,6 @@ import { db, functions } from './firebase'
 import { areaLabel, geohashBounds, geohashOf, type LatLng } from './geo'
 import {
   DAILY_SWIPES,
-  FREE_TOKENS,
   UPLOADS_PER_TOKEN,
   matchIdFor,
   newProductCode,
@@ -87,6 +86,9 @@ function profileFrom(snap: DocumentSnapshot<DocumentData>): UserProfile | null {
     lastDailyGrant: d.lastDailyGrant ?? null,
     appBonusGranted: d.appBonusGranted ?? false,
     hasShop: d.hasShop ?? false,
+    ageGroup: d.ageGroup,
+    guardianStatus: d.guardianStatus,
+    guardianEmail: d.guardianEmail,
     consent: d.consent ?? null,
     createdAt: d.createdAt ?? null,
   }
@@ -144,6 +146,7 @@ export async function createProfile(
     guardianEmail?: string | null
   } = {},
 ) {
+  if (!extras.consent || !['adult', 'teen'].includes(extras.ageGroup ?? '')) throw new Error('Confirm your age group and accept the policies first.')
   const teen = extras.ageGroup === 'teen'
   await setDoc(refs.user(uid), {
     role,
@@ -158,7 +161,7 @@ export async function createProfile(
     superSwipes: 0,
     lastDailyGrant: todayKey(),
     appBonusGranted: false,
-    hasShop: role === 'vendor',
+    hasShop: false,
     consent: extras.consent ?? null,
     ageGroup: teen ? 'teen' : 'adult',
     guardianEmail: teen ? (extras.guardianEmail ?? '').trim().toLowerCase() : null,
@@ -234,25 +237,13 @@ export const resendGuardianEmail = () => call<Record<string, never>, { sent: boo
 
 // ---------- vendors (owner profiles) ----------
 
-export async function createVendor(uid: string, data: Partial<Vendor> & { ownerName: string; ownerEmail: string }) {
-  await setDoc(refs.vendor(uid), {
-    ownerUid: uid,
-    ownerName: data.ownerName,
-    ownerPhone: data.ownerPhone ?? '',
-    ownerEmail: data.ownerEmail,
-    phoneVerified: data.phoneVerified ?? false,
-    emailVerified: data.emailVerified ?? false,
-    verified: false,
-    tokens: FREE_TOKENS,
-    uploadsRemaining: 0,
-    paymentIds: data.paymentIds ?? { upi: '', bank: '' },
-    primaryShopId: data.primaryShopId ?? null,
-    createdAt: serverTimestamp(),
-  })
-  await updateDoc(refs.user(uid), { hasShop: true }).catch(() => undefined)
-}
+export const requestSellerCode = (phone: string) =>
+  call<{ phone: string }, { sent: boolean }>('requestSellerCode')({ phone })
 
-export async function updateVendor(uid: string, data: Partial<Pick<Vendor, 'ownerName' | 'ownerPhone' | 'ownerEmail' | 'phoneVerified' | 'emailVerified' | 'paymentIds' | 'primaryShopId'>>) {
+export const verifySeller = (phone: string, code: string, ownerName: string) =>
+  call<{ phone: string; code: string; ownerName: string }, { verified: boolean }>('verifySeller')({ phone, code, ownerName })
+
+export async function updateVendor(uid: string, data: Partial<Pick<Vendor, 'ownerName' | 'paymentIds' | 'primaryShopId'>>) {
   await updateDoc(refs.vendor(uid), data)
 }
 
@@ -324,6 +315,9 @@ export const autoMatchActive = (shop: Pick<Shop, 'autoMatchUntil'> | null | unde
 // ---------- products ----------
 
 export interface ProductInput {
+  origin: string
+  saleTerms: string
+  sellerCare: string
   title: string
   description: string
   tags: string[]
@@ -362,14 +356,16 @@ export async function createProduct(vendor: Vendor, shop: Shop, input: ProductIn
     category: input.tags[0] ?? 'other',
     price: input.priceMin,
     productCode,
+    moderation: 'published',
+    reserved: false,
     vendorId: vendor.id,
     vendorName: vendor.ownerName,
     ...shopGeoFields(shop),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   })
-  if (vendor.uploadsRemaining > 0) batch.update(refs.vendor(vendor.id), { uploadsRemaining: increment(-1) })
-  else batch.update(refs.vendor(vendor.id), { tokens: increment(-1), uploadsRemaining: UPLOADS_PER_TOKEN - 1 })
+  if (vendor.uploadsRemaining > 0) batch.update(refs.vendor(vendor.id), { lastProductId: ref.id, uploadsRemaining: increment(-1) })
+  else batch.update(refs.vendor(vendor.id), { lastProductId: ref.id, tokens: increment(-1), uploadsRemaining: UPLOADS_PER_TOKEN - 1 })
   await batch.commit()
   return { id: ref.id, productCode }
 }
@@ -385,9 +381,7 @@ export async function updateProduct(productId: string, input: Partial<ProductInp
 }
 
 /** Seller puts a claimed product back on the market. */
-export async function releaseClaim(productId: string) {
-  await updateDoc(refs.product(productId), { claimedBy: null, claimedByName: null, claimedAt: null, updatedAt: serverTimestamp() })
-}
+export const releaseClaim = (likeId: string) => call<{ likeId: string }, { released: boolean }>('releaseClaim')({ likeId })
 
 export async function deleteProduct(productId: string) {
   await deleteDoc(refs.product(productId))
@@ -398,7 +392,7 @@ export async function getProduct(id: string): Promise<Product | null> {
 }
 
 export function listenProduct(id: string, cb: (p: Product | null) => void): Unsubscribe {
-  return onSnapshot(refs.product(id), (snap) => cb(fromSnap<Product>(snap)))
+  return onSnapshot(refs.product(id), (snap) => cb(fromSnap<Product>(snap)), () => cb(null))
 }
 
 export function listenVendorProducts(vendorId: string, cb: (p: Product[]) => void, onError?: (e: Error) => void): Unsubscribe {
@@ -407,13 +401,13 @@ export function listenVendorProducts(vendorId: string, cb: (p: Product[]) => voi
 }
 
 export function listenShopProducts(shopId: string, cb: (p: Product[]) => void, onError?: (e: Error) => void): Unsubscribe {
-  const q = query(refs.products(), where('shopId', '==', shopId), orderBy('createdAt', 'desc'))
+  const q = query(refs.products(), where('moderation', '==', 'published'), where('shopId', '==', shopId), orderBy('createdAt', 'desc'))
   return onSnapshot(q, (snap) => cb(snap.docs.map((d) => fromQuerySnap<Product>(d))), (e) => onError?.(e))
 }
 
 /** After a shop edits name, tags or location, push the copies down to its products. */
 export async function syncShopToProducts(shop: Shop): Promise<number> {
-  const snap = await getDocs(query(refs.products(), where('shopId', '==', shop.id)))
+  const snap = await getDocs(query(refs.products(), where('vendorId', '==', shop.ownerUid), where('shopId', '==', shop.id)))
   if (snap.empty) return 0
   const fields = shopGeoFields(shop)
   const batch = writeBatch(db)
@@ -426,7 +420,7 @@ export const FEED_PAGE = 20
 
 /** Newest-first page of in-stock products, no location filter (fallback when no area is set). */
 export async function fetchFeedPage(cursor: QueryDocumentSnapshot<DocumentData> | null) {
-  const base = [where('availability', 'in', ['in_stock', 'low']), orderBy('createdAt', 'desc'), limit(FEED_PAGE)] as const
+  const base = [where('moderation', '==', 'published'), where('availability', 'in', ['in_stock', 'low']), orderBy('createdAt', 'desc'), limit(FEED_PAGE)] as const
   const q = cursor ? query(refs.products(), ...base, startAfter(cursor)) : query(refs.products(), ...base)
   const snap = await getDocs(q)
   return {
@@ -442,7 +436,7 @@ const LOCAL_PAGE = 80
 export async function fetchLocalProducts(center: LatLng, radiusKm: number): Promise<Product[]> {
   const bounds = geohashBounds(center, radiusKm)
   const snaps = await Promise.all(
-    bounds.map(([start, end]) => getDocs(query(refs.products(), orderBy('geohash'), startAt(start), endAt(end), limit(LOCAL_PAGE)))),
+    bounds.map(([start, end]) => getDocs(query(refs.products(), where('moderation', '==', 'published'), orderBy('geohash'), startAt(start), endAt(end), limit(LOCAL_PAGE)))),
   )
   const out = new Map<string, Product>()
   for (const snap of snaps) for (const d of snap.docs) out.set(d.id, fromQuerySnap<Product>(d))
@@ -451,14 +445,57 @@ export async function fetchLocalProducts(center: LatLng, radiusKm: number): Prom
 
 // ---------- swipes, likes & matches ----------
 
-export async function loadSwipedIds(uid: string): Promise<Set<string>> {
-  const snap = await getDocs(refs.swipes(uid))
-  return new Set(snap.docs.map((d) => d.id))
+export type SwipeStatus = 'accepted' | 'rejected' | 'queued'
+export interface SwipeRow {
+  status: SwipeStatus
+  type: LikeType | null
+  at: number
 }
 
-/** Left swipe: remembered so the card does not come back; costs nothing. */
-export async function recordPass(buyer: UserProfile, product: Product) {
-  await setDoc(refs.swipe(buyer.uid, product.id), { direction: 'left', clientTs: Date.now(), createdAt: serverTimestamp() })
+/**
+ * The swipe table for one user or guest session: product id → accepted / rejected / queued.
+ * Rows for removed or taken-down products are deleted by the server (cascade).
+ */
+export async function loadSwipeRows(uid: string): Promise<Map<string, SwipeRow>> {
+  const snap = await getDocs(refs.swipes(uid))
+  const rows = new Map<string, SwipeRow>()
+  for (const d of snap.docs) {
+    const v = d.data() as { status?: SwipeStatus; direction?: string; type?: LikeType; clientTs?: number }
+    rows.set(d.id, { status: v.status ?? (v.direction === 'left' ? 'rejected' : 'accepted'), type: v.type ?? null, at: v.clientTs ?? 0 })
+  }
+  return rows
+}
+
+export async function loadSwipedIds(uid: string): Promise<Set<string>> {
+  return new Set((await loadSwipeRows(uid)).keys())
+}
+
+const swipeTags = (p: Pick<Product, 'tags' | 'vendorTags'>) => [...(p.tags ?? []), ...(p.vendorTags ?? [])].slice(0, 6)
+
+/** Left swipe: hidden until the shopper reviews rejections. Free; works for guest sessions too. */
+export async function recordPass(uid: string, product: Pick<Product, 'id' | 'tags' | 'vendorTags'>) {
+  await setDoc(refs.swipe(uid, product.id), { productId: product.id, status: 'rejected', direction: 'left', type: null, tags: swipeTags(product), clientTs: Date.now(), createdAt: serverTimestamp() })
+}
+
+/** Undo a left swipe: the row goes, and the product can be shown again. */
+export async function undoPass(uid: string, productId: string) {
+  await deleteDoc(refs.swipe(uid, productId))
+}
+
+/** A guest's like, kept with their guest session until they sign in. */
+export async function queueGuestLike(guestUid: string, product: Pick<Product, 'id' | 'tags' | 'vendorTags'>, type: LikeType) {
+  await setDoc(refs.swipe(guestUid, product.id), { productId: product.id, status: 'queued', direction: 'right', type, tags: swipeTags(product), clientTs: Date.now(), createdAt: serverTimestamp() })
+}
+
+/** Moves a guest session's swipes into the signed-in account (the server verifies the guest JWT). */
+export const claimGuestSession = (guestToken: string) => call<{ guestToken: string }, { moved: number }>('claimGuestSession')({ guestToken })
+
+export type PendingChoice = { productId: string; type: LikeType }
+
+export function listenQueuedLikes(uid: string, cb: (items: PendingChoice[]) => void, onError: (error: Error) => void): Unsubscribe {
+  return onSnapshot(query(refs.swipes(uid), where('status', '==', 'queued')), (snap) => {
+    cb(snap.docs.map((d) => ({ productId: d.id, type: d.data().type === 'super' ? 'super' : 'swipe' })))
+  }, onError)
 }
 
 function matchData(buyer: UserProfile, product: Product, type: LikeType, shop: Shop | null, clientTs: number) {
@@ -676,6 +713,15 @@ export function ratingSummary(reviews: Review[]) {
   return { avg: Math.round((sum / reviews.length) * 10) / 10, count: reviews.length }
 }
 
+const blockRef = (uid: string, other: string) => doc(db, 'users', uid, 'blocks', other)
+export function watchBlock(uid: string, other: string, cb: (blocked: boolean) => void) {
+  return onSnapshot(blockRef(uid, other), (snapshot) => cb(snapshot.exists()))
+}
+export function changeBlock(uid: string, other: string, block: boolean) {
+  const ref = blockRef(uid, other)
+  return block ? setDoc(ref, { createdAt: serverTimestamp() }) : deleteDoc(ref)
+}
+
 // ---------- support tickets ----------
 
 export interface NewTicket {
@@ -686,7 +732,7 @@ export interface NewTicket {
   relatedProductTitle?: string | null
 }
 
-/** Opens a support conversation with its first message. The assistant replies from a Cloud Function. */
+/** Opens a support conversation with its first message. A Cloud Function alerts the support team. */
 export async function createTicket(profile: UserProfile, t: NewTicket): Promise<string> {
   const ref = doc(refs.tickets())
   const batch = writeBatch(db)
@@ -701,7 +747,7 @@ export async function createTicket(profile: UserProfile, t: NewTicket): Promise<
     status: 'open',
     resolvedBy: null,
     disputed: false,
-    aiConsent: true,
+    aiConsent: false,
     assistantTyping: false,
     escalatedAt: null,
     createdAt: serverTimestamp(),

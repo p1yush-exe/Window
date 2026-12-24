@@ -59,7 +59,7 @@ export interface UserProfile {
   hasShop: boolean
   /** Which terms/privacy version the person agreed to, and when (DPDP Act consent record). */
   consent?: { termsVersion: string; privacyVersion: string; agreedAt: number } | null
-  /** 13–17 year olds need a parent or guardian to confirm by email before they can swipe, chat, buy or sell. */
+  /** 13–17 year olds need a parent or guardian to confirm by email before they can swipe or chat. */
   ageGroup?: AgeGroup
   guardianEmail?: string | null
   guardianStatus?: GuardianStatus
@@ -70,9 +70,9 @@ export type AgeGroup = 'adult' | 'teen'
 export type GuardianStatus = 'not_needed' | 'pending' | 'verified' | 'declined'
 export const MIN_AGE = 13
 
-/** True when the account may use features that share data with others or involve money. */
+/** True when the account may use features that share data with others. Purchases require a separate adult check. */
 export const fullAccess = (p: Pick<UserProfile, 'ageGroup' | 'guardianStatus'> | null | undefined) =>
-  Boolean(p) && (p!.ageGroup !== 'teen' || p!.guardianStatus === 'verified')
+  (p?.ageGroup === 'adult' && p.guardianStatus === 'not_needed') || (p?.ageGroup === 'teen' && p.guardianStatus === 'verified')
 
 
 /** Owner profile: credentials, verification, tokens and payment ids. Doc id == owner uid. */
@@ -82,6 +82,7 @@ export interface Vendor {
   ownerName: string
   ownerPhone: string
   ownerEmail: string
+  contactCheck?: 'server-v1'
   phoneVerified: boolean
   emailVerified: boolean
   verified: boolean
@@ -116,6 +117,9 @@ export interface Shop {
 }
 
 export interface Product {
+  origin?: string
+  saleTerms?: string
+  sellerCare?: string
   id: string
   productCode: string
   vendorId: string
@@ -140,12 +144,9 @@ export interface Product {
   geohash: string | null
   area: string | null
   vendorTags: string[]
-  /** Set by a super swipe: the product is reserved for this buyer and leaves other feeds. */
-  claimedBy?: string | null
-  claimedByName?: string | null
-  claimedAt?: Timestamp | null
-  /** Set by moderation (3+ reports, or the Window team). Hidden products leave every feed. */
-  moderation?: 'hidden' | null
+  /** Buyer identity lives only on the private like and match. */
+  reserved?: boolean
+  moderation?: 'hidden' | 'published' | 'review'
   createdAt: Timestamp | null
   updatedAt: Timestamp | null
 }
@@ -183,6 +184,7 @@ export interface Like {
   createdAt: Timestamp | null
   decidedAt: Timestamp | null
   /** Set when the seller refunded this super swipe (see /refunds). */
+  reservationActive?: boolean
   refunded?: boolean
   refundedAt?: Timestamp | null
 }

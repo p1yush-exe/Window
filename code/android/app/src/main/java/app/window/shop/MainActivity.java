@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void setupWebView() {
+        if (getPackageName().equals("app.window.shop.preview")) return;
         Bridge currentBridge = getBridge();
         if (currentBridge != null) {
             WebView webView = currentBridge.getWebView();
